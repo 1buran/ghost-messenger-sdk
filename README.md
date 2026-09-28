@@ -23,9 +23,15 @@ go get github.com/1buran/ghost-messenger-sdk/bot
 ```
 
 The SDK depends on the messenger core,
-`github.com/1buran/ghost-messenger`; `go get` resolves it automatically.
-The core lives in the `ghost/` subdirectory of its repository, so its releases
-are tagged `ghost/vX.Y.Z` even though `go.mod` requires `vX.Y.Z`.
+`github.com/1buran/ghost-messenger`; `go get` resolves it automatically. The core
+repository is private, so a consumer needs to be able to fetch it:
+
+```sh
+export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/1buran/*"
+```
+
+and a git credential for GitHub (the SSH key, or the usual `insteadOf` rewrite to
+`git@github.com:`). `AGENTS.md` has the details.
 
 ## Your first bot
 
@@ -218,6 +224,30 @@ go test ./...
 golangci-lint run --fix
 go run ./cmd/bot    # the example echo bot
 ```
+
+Release through the `xc` tasks, never by hand.
+
+### release
+Inputs: VERSION
+
+Tag the release commit of `main` and publish it, after the `[Unreleased]`
+entries have moved under the new version
+
+```
+TAG="v${VERSION}"
+if [ -n "$(git status --porcelain)" ]; then
+    echo "❌ the tree is dirty, commit first"
+    exit 1
+fi
+git tag "$TAG"
+git push origin main "$TAG"
+gh release create "$TAG" --title "$TAG" --generate-notes
+echo "✅ $TAG released"
+```
+
+The module lives at the root of the repository, so the tag is what the module
+proxy resolves for `go get`. A published tag is never moved: a fix needs a new
+patch version.
 
 ## License
 
