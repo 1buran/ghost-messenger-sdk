@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-09-28
+
+### Added
+
+- A bot imports the SDK and nothing else. `sdk.Logger`, `sdk.NewLogger` and
+  `sdk.SetLogLevel` expose the logging of the process, and `bot.GhostMessage`,
+  `bot.GhostMessageType` with the `GhostMessage*` constants expose the message a
+  handler receives. The example bot demonstrates it: it no longer imports the
+  core.
+
 ## [v0.1.0] - 2026-09-28
 
 ### Backward Incompatible Changes
