@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 
-	"github.com/1buran/ghost-messenger/ghost/types"
+	"github.com/1buran/ghost-messenger/types"
 )
 
 // SendMessage sends a text message to the contact.

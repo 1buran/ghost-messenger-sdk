@@ -3,7 +3,7 @@ package handlers
 import (
 	"testing"
 
-	"github.com/1buran/ghost-messenger/ghost/protocol"
+	"github.com/1buran/ghost-messenger/protocol"
 )
 
 func TestHandlersSetAndGet(t *testing.T) {

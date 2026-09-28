@@ -4,10 +4,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1buran/ghost-messenger/ghost/htmlpart"
-	"github.com/1buran/ghost-messenger/ghost/logging"
-	"github.com/1buran/ghost-messenger/ghost/storage/events"
-	"github.com/1buran/ghost-messenger/ghost/types"
+	"github.com/1buran/ghost-messenger/htmlpart"
+	"github.com/1buran/ghost-messenger/logging"
+	"github.com/1buran/ghost-messenger/storage/events"
+	"github.com/1buran/ghost-messenger/types"
 )
 
 const (

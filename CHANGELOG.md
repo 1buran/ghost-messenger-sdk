@@ -13,10 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and its `bot`, `handlers`, `news`, `pusher` and `subscriptions` subpackages no
   longer resolve. Import `github.com/1buran/ghost-messenger-sdk` and its `bot/...`
   subpackages instead, and add the new module to `go.mod`.
-- The module requires the messenger core
-  `github.com/1buran/ghost-messenger/ghost v0.2.0`. That module lives in the
-  `ghost/` subdirectory of its repository, so `v0.2.0` is the git tag
-  `ghost/v0.2.0`; a plain `v0.2.0` tag does not resolve.
+- The module requires the messenger core `github.com/1buran/ghost-messenger` at
+  `v0.3.0`: the core moved to the root of its repository, so its version is a
+  plain tag now and the path-prefixed `ghost/v0.2.0` is history. That repository
+  is private, so a consumer needs `GOPRIVATE=github.com/1buran/*` and a git
+  credential; the guide in `AGENTS.md` spells it out.
 
 ### Added
 

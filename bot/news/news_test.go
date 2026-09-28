@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1buran/ghost-messenger/ghost/storage/events"
-	"github.com/1buran/ghost-messenger/ghost/types"
+	"github.com/1buran/ghost-messenger/storage/events"
+	"github.com/1buran/ghost-messenger/types"
 )
 
 type fakeEvents struct {

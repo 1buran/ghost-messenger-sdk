@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/1buran/ghost-messenger/ghost/protocol"
-	"github.com/1buran/ghost-messenger/ghost/storage/events"
+	"github.com/1buran/ghost-messenger/protocol"
+	"github.com/1buran/ghost-messenger/storage/events"
 )
 
 // Help sends the list of bot commands to the message sender.

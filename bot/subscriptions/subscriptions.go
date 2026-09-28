@@ -3,8 +3,8 @@ package subscriptions
 import (
 	"bytes"
 
-	"github.com/1buran/ghost-messenger/ghost/storage/dbutil"
-	"github.com/1buran/ghost-messenger/ghost/types"
+	"github.com/1buran/ghost-messenger/storage/dbutil"
+	"github.com/1buran/ghost-messenger/types"
 	"github.com/dgraph-io/badger/v4"
 )
 

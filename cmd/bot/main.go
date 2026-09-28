@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/1buran/ghost-messenger/ghost/logging"
-	"github.com/1buran/ghost-messenger/ghost/protocol"
+	"github.com/1buran/ghost-messenger/logging"
+	"github.com/1buran/ghost-messenger/protocol"
 
 	"github.com/1buran/ghost-messenger-sdk/bot"
 )

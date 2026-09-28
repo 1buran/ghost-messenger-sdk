@@ -39,18 +39,21 @@ messenger core.
 - `cmd/bot/` — the echo bot example, the only `main` in the module.
 
 The messenger core is the single non-obvious dependency:
-`github.com/1buran/ghost-messenger/ghost`. Its `go.mod` lives in the `ghost/`
-subdirectory of the `ghost-messenger` repository, which drives two rules:
+`github.com/1buran/ghost-messenger`. It lives at the root of its repository, so
+its version is a plain tag: `vX.Y.Z` in `go.mod` is the git tag `vX.Y.Z`. The
+subdirectory-prefixed tags of the older layout (`ghost/v0.2.0`) are history.
 
-- **Its release tags carry the subdirectory prefix.** Version `v0.2.0` of that
-  module is the git tag `ghost/v0.2.0`, not `v0.2.0`. The SDK still requires it
-  as `github.com/1buran/ghost-messenger/ghost v0.2.0`. A plain `v0.2.0` tag
-  does not resolve and every build fails with
-  `invalid version: unknown revision ghost/v0.2.0`.
-- **The repository must be reachable by the consumer.** The public module proxy
-  cannot serve a private repository, so for public consumers the
-  `ghost-messenger` repository has to be public; for local work it is reachable
-  through the workspace below.
+The core repository is private, so the toolchain has to be told not to ask the
+module proxy or the checksum database about it:
+
+```sh
+export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/1buran/*"
+GOWORK=off go build ./...
+```
+
+With that and a git credential (the SSH key, or the `insteadOf` rewrite to
+`git@github.com:`) a consumer builds against the released tag. Without it the
+build fails with `verifying go.mod: ... 404` or waits for a username.
 
 ## Local development with the live core
 
@@ -65,22 +68,20 @@ go 1.27.0
 
 use (
 	./ghost-messenger-sdk
-	./ghost-messenger/ghost
+	./ghost-messenger
 )
 ```
 
 `go`, `go test` and `golangci-lint` in this directory then compile against the
-live `~/projects/ghost-messenger/ghost` instead of the released version.
+live `~/projects/ghost-messenger` instead of the released version.
 
-`go.mod` still requires the released `ghost vX.Y.Z`, and Go resolves that
-requirement for the module graph even in workspace mode. While that version is
-not published (or the repository is not reachable), builds fail with
-`verifying go.mod: ... 404`. Publishing the release fixes it; before that, pin
-the local directory for exactly that version in the workspace:
+`go.mod` still requires the released tag, and Go resolves that requirement for
+the module graph even in workspace mode, so the tag has to exist (or be replaced
+in the workspace for exactly that version):
 
 ```go
 // ~/projects/go.work
-replace github.com/1buran/ghost-messenger/ghost v0.2.0 => ./ghost-messenger/ghost
+replace github.com/1buran/ghost-messenger v0.3.0 => ./ghost-messenger
 ```
 
 `GOWORK=off` bypasses the workspace and reproduces what a public consumer sees.
@@ -110,7 +111,7 @@ go run ./cmd/bot            # the echo bot, storage in ~/.ghost-echo-bot
 Bump the core dependency against a published release:
 
 ```sh
-GOWORK=off go get github.com/1buran/ghost-messenger/ghost@vX.Y.Z
+GOWORK=off go get github.com/1buran/ghost-messenger@vX.Y.Z
 ```
 
 `gofmt` and `go vet` are covered by golangci-lint; run them directly only for

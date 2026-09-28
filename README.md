@@ -23,7 +23,7 @@ go get github.com/1buran/ghost-messenger-sdk/bot
 ```
 
 The SDK depends on the messenger core,
-`github.com/1buran/ghost-messenger/ghost`; `go get` resolves it automatically.
+`github.com/1buran/ghost-messenger`; `go get` resolves it automatically.
 The core lives in the `ghost/` subdirectory of its repository, so its releases
 are tagged `ghost/vX.Y.Z` even though `go.mod` requires `vX.Y.Z`.
 
@@ -47,7 +47,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/1buran/ghost-messenger/ghost/protocol"
+	"github.com/1buran/ghost-messenger/protocol"
 	"github.com/1buran/ghost-messenger-sdk/bot"
 )
 

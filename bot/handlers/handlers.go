@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/1buran/ghost-messenger/ghost/protocol"
+	"github.com/1buran/ghost-messenger/protocol"
 )
 
 type Action func(msg *protocol.GhostMessage)
