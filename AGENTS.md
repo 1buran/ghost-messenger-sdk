@@ -24,12 +24,16 @@ Instructions for AI agents working in this repository.
 messenger built on libp2p. It is a module of its own that depends on the
 messenger core.
 
-- `github.com/1buran/ghost-messenger-sdk` (root package `sdk`, `node.go`) —
-  `sdk.Init` wires the store, the node key and identity, the roster and the
-  libp2p host in one call; `sdk.Store` and `sdk.Roster` are the narrow
-  interfaces it exposes instead of the concrete implementations.
+- `github.com/1buran/ghost-messenger-sdk` (root package `sdk`, `node.go`,
+  `logging.go`) — `sdk.Init` wires the store, the node key and identity, the
+  roster and the libp2p host in one call; `sdk.Store` and `sdk.Roster` are the
+  narrow interfaces it exposes instead of the concrete implementations.
+  `logging.go` is the logger of a bot: `NewLogger` and `SetLogLevel` wrap the
+  core's logging, so that a bot does not import the core for one.
 - `bot/` — the bot runtime: the command registry, message-type replies,
-  text/HTML/ack senders, the manifest, greetings and the run loop.
+  text/HTML/ack senders, the manifest, greetings and the run loop; `message.go`
+  aliases the message of the protocol as `GhostMessage`, `GhostMessageType` and
+  the `GhostMessage*` constants.
 - `bot/handlers/` — the command and message-type registry (`Set`,
   `SetReplyOn`, `Regex`, `Get`); no I/O.
 - `bot/news/` — publish topic news and deliver it to subscribers.
@@ -37,6 +41,13 @@ messenger core.
 - `bot/subscriptions/` — per-user topic subscriptions.
 - `bot/templates/` — the embedded `/help` output and command manifest.
 - `cmd/bot/` — the echo bot example, the only `main` in the module.
+
+The SDK is the only import of a bot: everything a bot has to name — a logger, a
+message, a message type — is exposed here, and the example bot demonstrates it by
+importing nothing else. The surface still leaks core types where a bot would have
+to name them: `sdk.Init` returns `types.GhostID`, `crypto.PrivKey` and
+`host.Host`, and the senders take a `types.GhostID`. Close them one by one when a
+bot needs to name one.
 
 The messenger core is the single non-obvious dependency:
 `github.com/1buran/ghost-messenger`. It lives at the root of its repository, so
@@ -178,8 +189,9 @@ repository root, unlike the core.
 ## Conventions
 
 - Wrap errors with `fmt.Errorf("...: %w", err)`.
-- Log through `ghost/logging` (`logging.New`), never the standard `log` package
-  and never `slog.SetDefault` (rejected by `forbidigo`). Levels: `Fail`
+- Log through `ghost/logging` (`logging.New`) inside the SDK, and expose it to
+  bots as `sdk.NewLogger`/`sdk.SetLogLevel`; never the standard `log` package and
+  never `slog.SetDefault` (rejected by `forbidigo`). Levels: `Fail`
   (Error) when the operation did not achieve its goal, `Warn` when the code
   handled an abnormal situation and continues (retry, fallback), `Success`
   (`Info`) for status, `Debug` for the traces `GHOST_LOG_LEVEL=debug` enables.

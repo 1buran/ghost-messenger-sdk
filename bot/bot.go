@@ -126,7 +126,9 @@ func (b *Bot) SetCommand(cmd, desc, arg string, action handlers.Action) {
 	b.known = b.handlers.Regex()
 }
 
-func (b *Bot) SetReply(typ protocol.GhostMessage_Type, action handlers.Action) {
+// SetReply registers the handler of a message type, so a bot can answer
+// messages the commands did not produce.
+func (b *Bot) SetReply(typ GhostMessageType, action handlers.Action) {
 	b.handlers.SetReplyOn(typ, action)
 }
 

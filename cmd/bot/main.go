@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/1buran/ghost-messenger/logging"
-	"github.com/1buran/ghost-messenger/protocol"
-
+	sdk "github.com/1buran/ghost-messenger-sdk"
 	"github.com/1buran/ghost-messenger-sdk/bot"
 )
 
@@ -17,16 +15,16 @@ type EchoBot struct {
 	bot.Bot
 }
 
-func (e *EchoBot) Echo(msg *protocol.GhostMessage) {
+func (e *EchoBot) Echo(msg *bot.GhostMessage) {
 	_ = e.SendAck(msg.GetId(), msg.SenderID())
 	_, _ = e.SendMessage(msg.GetText(), msg.SenderID())
 }
 
-func (e *EchoBot) Pong(msg *protocol.GhostMessage) {
+func (e *EchoBot) Pong(msg *bot.GhostMessage) {
 	_, _ = e.SendMessage("pong", msg.SenderID())
 }
 
-func (e *EchoBot) TestHtml(msg *protocol.GhostMessage) {
+func (e *EchoBot) TestHtml(msg *bot.GhostMessage) {
 	// todo: SendHTML args are swapped: the first arg is the HTML content and
 	// the second is the recipient GhostID; here msg.GetSenderId() is sent as
 	// the HTML text and the HTML literal is used as the peer ID. Should be
@@ -57,7 +55,7 @@ func NewEchoBot(ctx context.Context) *EchoBot {
 	}
 	echo.SetCommand("/ping", "ping bot", "", echo.Pong)
 	echo.SetCommand("/html", "test html message", "", echo.TestHtml)
-	echo.SetReply(protocol.GhostMessage_TEXT, echo.Echo)
+	echo.SetReply(bot.GhostMessageText, echo.Echo)
 	return echo
 }
 
@@ -65,7 +63,7 @@ func NewEchoBot(ctx context.Context) *EchoBot {
 // ("debug" enables the trace logs); an empty or invalid value means Info.
 // The bot process has no UI sink, so records go to the console only.
 func setupLogger() {
-	logging.SetLevel(logging.ParseLevel(os.Getenv("GHOST_LOG_LEVEL")))
+	sdk.SetLogLevel(os.Getenv("GHOST_LOG_LEVEL"))
 }
 
 func main() {

@@ -22,9 +22,10 @@ so a useful bot is a `main` package of a few dozen lines.
 go get github.com/1buran/ghost-messenger-sdk/bot
 ```
 
-The SDK depends on the messenger core,
-`github.com/1buran/ghost-messenger`; `go get` resolves it automatically. The core
-repository is private, so a consumer needs to be able to fetch it:
+A bot imports the SDK and nothing else: the messenger core comes along as a
+transitive dependency, and everything a bot names — the logger, a message, a
+message type — belongs to the SDK. The core repository is private, so a consumer
+still has to be able to fetch it:
 
 ```sh
 export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/1buran/*"
@@ -53,7 +54,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/1buran/ghost-messenger/protocol"
+	sdk "github.com/1buran/ghost-messenger-sdk"
 	"github.com/1buran/ghost-messenger-sdk/bot"
 )
 
@@ -63,22 +64,24 @@ type EchoBot struct {
 }
 
 // Echo acknowledges the incoming message and sends the same text back.
-func (e *EchoBot) Echo(msg *protocol.GhostMessage) {
+func (e *EchoBot) Echo(msg *bot.GhostMessage) {
 	_ = e.SendAck(msg.GetId(), msg.SenderID())
 	_, _ = e.SendMessage(msg.GetText(), msg.SenderID())
 }
 
 func main() {
+	sdk.SetLogLevel(os.Getenv("GHOST_LOG_LEVEL"))
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	home, _ := os.UserHomeDir()
 
 	echo := &EchoBot{Bot: *bot.NewBot(ctx, "Echo", filepath.Join(home, ".ghost-echo-bot"))}
-	echo.SetCommand("/ping", "ping bot", "", func(msg *protocol.GhostMessage) {
+	echo.SetCommand("/ping", "ping bot", "", func(msg *bot.GhostMessage) {
 		_, _ = echo.SendMessage("pong", msg.SenderID())
 	})
-	echo.SetReply(protocol.GhostMessage_TEXT, echo.Echo)
+	echo.SetReply(bot.GhostMessageText, echo.Echo)
 
 	echo.RunForever(ctx)
 }
@@ -120,13 +123,13 @@ Add your own through the same registry:
 
 ```go
 b.SetCommand("/ping", "ping bot", "", onPing)   // command handler
-b.SetReply(protocol.GhostMessage_TEXT, onText)  // handler for a message type
+b.SetReply(bot.GhostMessageText, onText)   // handler for a message type
 ```
 
 `SetCommand` takes the command, the description shown by `/help` and in the
 manifest, the argument placeholder and the action. `SetReply` handles an
-incoming `protocol.GhostMessage_Type` — `TEXT`, `ACK` and the other types the
-protocol defines. A handler receives the whole `*protocol.GhostMessage`.
+incoming `bot.GhostMessageType` — `bot.GhostMessageText`, `bot.GhostMessageAck`
+and the other types. A handler receives the whole `*bot.GhostMessage`.
 
 Note that the `/help`, `/start`, `/stop`, `/update`, `/subscribe`,
 `/unsubscribe` and `/subscriptions` commands stay registered; a `SetReply` for
@@ -188,8 +191,16 @@ Users subscribe with `/subscribe releases` and stop with
 
 ## Logs
 
-The SDK logs through the messenger's `ghost/logging`. Set the level with
-`GHOST_LOG_LEVEL`:
+The SDK logs through the messenger logger and exposes it, so a bot never reaches
+into the core for one:
+
+```go
+logger := sdk.NewLogger("my-bot")              // the component column of a record
+logger.Success("started")                      // ✓ started
+sdk.SetLogLevel(os.Getenv("GHOST_LOG_LEVEL"))  // the SDK obeys that level too
+```
+
+Set the level with `GHOST_LOG_LEVEL`:
 
 ```sh
 GHOST_LOG_LEVEL=debug go run .   # info by default; debug adds the traces
@@ -197,10 +208,13 @@ GHOST_LOG_LEVEL=debug go run .   # info by default; debug adds the traces
 
 ## Packages
 
+A bot imports these packages and no others: the core is a dependency of the SDK,
+not of the bot.
+
 | Package | Contents |
 | --- | --- |
-| `github.com/1buran/ghost-messenger-sdk` | `Init`, `Store`, `Roster` — store, identity, roster and host bootstrap |
-| `.../bot` | `Bot`, `NewBot`, commands, senders, the run loop, news publishing |
+| `github.com/1buran/ghost-messenger-sdk` | `Init`, `Store`, `Roster` — store, identity, roster and host bootstrap; `Logger`, `NewLogger`, `SetLogLevel` — the logging of the process |
+| `.../bot` | `Bot`, `NewBot`, commands, senders, the run loop, news publishing, and `GhostMessage`, `GhostMessageType` with the message-type constants |
 | `.../bot/handlers` | the command and message-type registry |
 | `.../bot/news` | topic news publishing and delivery |
 | `.../bot/pusher` | push tracking and the per-user read cursor |
