@@ -225,7 +225,10 @@ golangci-lint run --fix
 go run ./cmd/bot    # the example echo bot
 ```
 
-Release through the `xc` tasks, never by hand.
+## Tasks
+
+These are tasks of [xc](https://github.com/joerdav/xc) runner. Release through
+them, never by hand.
 
 ### release
 Inputs: VERSION
