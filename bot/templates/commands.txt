@@ -1,0 +1,4 @@
+[COMMANDS]
+{{- range . }}
+{{.Cmd }}:{{if .Arg}}{{.Arg}}{{end}}:{{.Desc}}
+{{- end -}}

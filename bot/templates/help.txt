@@ -1,0 +1,5 @@
+Hello! I am {{.Name}} bot!
+Available commands:
+{{- range .Commands }}
+- {{.Cmd }} {{if .Arg}}[{{.Arg}}] {{end}}{{.Desc}}
+{{- end -}}
