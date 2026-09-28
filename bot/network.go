@@ -4,9 +4,11 @@ import (
 	"context"
 	"time"
 
-	"github.com/1buran/ghost-messenger/node"
 	"github.com/libp2p/go-libp2p/core/network"
+
 	"github.com/libp2p/go-libp2p/p2p/discovery/util"
+
+	"github.com/1buran/ghost-messenger/node"
 )
 
 func (b *Bot) StartSubscribersConnector() {

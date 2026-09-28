@@ -5,6 +5,12 @@ import (
 	"iter"
 	"time"
 
+	"github.com/dgraph-io/badger/v4"
+
+	"github.com/libp2p/go-libp2p/core/crypto"
+	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/peer"
+
 	"github.com/1buran/ghost-messenger/contacts"
 	"github.com/1buran/ghost-messenger/logging"
 	"github.com/1buran/ghost-messenger/node"
@@ -12,10 +18,6 @@ import (
 	"github.com/1buran/ghost-messenger/storage/events"
 	"github.com/1buran/ghost-messenger/storage/migrations"
 	"github.com/1buran/ghost-messenger/types"
-	"github.com/dgraph-io/badger/v4"
-	"github.com/libp2p/go-libp2p/core/crypto"
-	"github.com/libp2p/go-libp2p/core/host"
-	"github.com/libp2p/go-libp2p/core/peer"
 )
 
 // Store is the storage surface exposed to SDK consumers.

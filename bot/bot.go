@@ -6,6 +6,19 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/dgraph-io/badger/v4"
+
+	dht "github.com/libp2p/go-libp2p-kad-dht"
+
+	"github.com/libp2p/go-libp2p/core/crypto"
+	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/core/peer"
+
+	"github.com/libp2p/go-libp2p/p2p/discovery/routing"
+
+	"github.com/microcosm-cc/bluemonday"
+
 	"github.com/1buran/ghost-messenger/chat"
 	"github.com/1buran/ghost-messenger/core"
 	"github.com/1buran/ghost-messenger/logging"
@@ -13,14 +26,6 @@ import (
 	"github.com/1buran/ghost-messenger/protocol"
 	"github.com/1buran/ghost-messenger/sse"
 	"github.com/1buran/ghost-messenger/types"
-	"github.com/dgraph-io/badger/v4"
-	dht "github.com/libp2p/go-libp2p-kad-dht"
-	"github.com/libp2p/go-libp2p/core/crypto"
-	"github.com/libp2p/go-libp2p/core/host"
-	"github.com/libp2p/go-libp2p/core/network"
-	"github.com/libp2p/go-libp2p/core/peer"
-	"github.com/libp2p/go-libp2p/p2p/discovery/routing"
-	"github.com/microcosm-cc/bluemonday"
 
 	sdk "github.com/1buran/ghost-messenger-sdk"
 	"github.com/1buran/ghost-messenger-sdk/bot/handlers"

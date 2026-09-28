@@ -9,7 +9,12 @@ formatters:
       sections:
         - standard
         - default
-        - prefix(github.com)
+        - prefix(github.com/dgraph-io/badger)
+        - prefix(github.com/libp2p/go-libp2p-kad-dht)
+        - prefix(github.com/libp2p/go-libp2p/core)
+        - prefix(github.com/libp2p/go-libp2p/p2p)
+        - prefix(github.com/microcosm-cc/bluemonday)
+        - prefix(github.com/1buran/ghost-messenger)
         - localmodule
 linters:
   default: standard
