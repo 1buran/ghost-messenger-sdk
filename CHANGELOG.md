@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.0] - 2026-09-28
+
 ### Backward Incompatible Changes
 
 - The SDK is a standalone module now: `github.com/1buran/ghost-messenger/ghost/sdk`
