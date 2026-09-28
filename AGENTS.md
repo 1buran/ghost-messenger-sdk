@@ -1,0 +1,229 @@
+# AGENTS.md
+
+Instructions for AI agents working in this repository.
+
+## Agent-Specific Instructions
+
+- After changes to logic, public API, or a refactoring, add a note to
+  `~/worklogs/ghost-messenger-sdk.txt` (the maintainer's local notes, outside
+  the repo) describing what changed and why. Write new entries at the beginning
+  of the file (newest first) using the `@date`, `@title` and `@pt` markers.
+- Update `CHANGELOG.md` under `[Unreleased]` in the same change set for every
+  notable change (public API, behavior, fixes, removals, security); do not
+  defer changelog assembly to release time.
+
+## Language policy
+
+- All project files: code, comments, README, CHANGELOG and this file: English
+  only.
+
+## About the project
+
+`ghost-messenger-sdk` is the Go SDK for bots and other clients of
+[Ghost Messenger](https://github.com/1buran/ghost-messenger), a decentralized
+messenger built on libp2p. It is a module of its own that depends on the
+messenger core.
+
+- `github.com/1buran/ghost-messenger-sdk` (root package `sdk`, `node.go`) —
+  `sdk.Init` wires the store, the node key and identity, the roster and the
+  libp2p host in one call; `sdk.Store` and `sdk.Roster` are the narrow
+  interfaces it exposes instead of the concrete implementations.
+- `bot/` — the bot runtime: the command registry, message-type replies,
+  text/HTML/ack senders, the manifest, greetings and the run loop.
+- `bot/handlers/` — the command and message-type registry (`Set`,
+  `SetReplyOn`, `Regex`, `Get`); no I/O.
+- `bot/news/` — publish topic news and deliver it to subscribers.
+- `bot/pusher/` — the per-user read cursor and push tracking.
+- `bot/subscriptions/` — per-user topic subscriptions.
+- `bot/templates/` — the embedded `/help` output and command manifest.
+- `cmd/bot/` — the echo bot example, the only `main` in the module.
+
+The messenger core is the single non-obvious dependency:
+`github.com/1buran/ghost-messenger/ghost`. Its `go.mod` lives in the `ghost/`
+subdirectory of the `ghost-messenger` repository, which drives two rules:
+
+- **Its release tags carry the subdirectory prefix.** Version `v0.2.0` of that
+  module is the git tag `ghost/v0.2.0`, not `v0.2.0`. The SDK still requires it
+  as `github.com/1buran/ghost-messenger/ghost v0.2.0`. A plain `v0.2.0` tag
+  does not resolve and every build fails with
+  `invalid version: unknown revision ghost/v0.2.0`.
+- **The repository must be reachable by the consumer.** The public module proxy
+  cannot serve a private repository, so for public consumers the
+  `ghost-messenger` repository has to be public; for local work it is reachable
+  through the workspace below.
+
+## Local development with the live core
+
+Development happens against a checkout of `ghost-messenger`, wired in with a
+`go.work` file that lives **outside** this repository (the maintainer keeps it
+at `~/projects/go.work`). `go.work` and `go.work.sum` are gitignored and must
+never be committed.
+
+```go
+// ~/projects/go.work
+go 1.27.0
+
+use (
+	./ghost-messenger-sdk
+	./ghost-messenger/ghost
+)
+```
+
+`go`, `go test` and `golangci-lint` in this directory then compile against the
+live `~/projects/ghost-messenger/ghost` instead of the released version.
+
+`go.mod` still requires the released `ghost vX.Y.Z`, and Go resolves that
+requirement for the module graph even in workspace mode. While that version is
+not published (or the repository is not reachable), builds fail with
+`verifying go.mod: ... 404`. Publishing the release fixes it; before that, pin
+the local directory for exactly that version in the workspace:
+
+```go
+// ~/projects/go.work
+replace github.com/1buran/ghost-messenger/ghost v0.2.0 => ./ghost-messenger/ghost
+```
+
+`GOWORK=off` bypasses the workspace and reproduces what a public consumer sees.
+**Validate the consumer path this way before committing:**
+
+```sh
+GOWORK=off go build ./...
+GOWORK=off go test ./...
+GOWORK=off go mod tidy    # keeps the ghost entry in go.sum
+```
+
+`go mod tidy` must run with `GOWORK=off`: in workspace mode the dependency is
+satisfied by the local directory, so the `ghost` entries are never written to
+`go.sum` and the published SDK would not build for consumers.
+
+## Commands
+
+All commands run from the repository root (where `go.mod` lives):
+
+```sh
+go build ./...
+go test ./...
+golangci-lint run --fix     # uses .golangci.yml; must report 0 issues before commit
+go run ./cmd/bot            # the echo bot, storage in ~/.ghost-echo-bot
+```
+
+Bump the core dependency against a published release:
+
+```sh
+GOWORK=off go get github.com/1buran/ghost-messenger/ghost@vX.Y.Z
+```
+
+`gofmt` and `go vet` are covered by golangci-lint; run them directly only for
+spot checks.
+
+The release tags of this module are plain `vX.Y.Z` — the module is at the
+repository root, unlike the core.
+
+## Go architecture
+
+- `node.go` — `sdk.Init` and the `Store`/`Roster` interfaces; the composition
+  root of a bot process.
+- `bot/bot.go` — `Bot`, `NewBot`, the stream handler, the built-in commands and
+  `RunForever`.
+- `bot/commands.go`, `bot/senders.go` — the built-in command actions and the
+  send helpers (`SendMessage`, `SendAck`, `SendHTML`, `SendManifest`).
+- `bot/network.go` — DHT discovery, announcing and the subscribers connector.
+- `bot/spec.go` — parses the embedded `templates/*.txt`.
+- `bot/handlers/` — the command and reply registry.
+- `bot/news/`, `bot/pusher/`, `bot/subscriptions/` — the store-backed features,
+  each behind consumer-side interfaces (`EventsRepository`, `Sender`, `Pusher`,
+  `Repository`).
+
+## Design Principles
+
+- KISS: prefer the simplest design that works; avoid frameworks and layered
+  folder structures (`domain/app/infra`) added for their own sake.
+- Decoupling: depend on narrow interfaces declared in the consumer package, not
+  on concrete types or on one shared fat interface. `bot/news` receives only
+  the `EventsRepository`, `Sender` and `Pusher` methods it uses and never
+  imports `sdk`.
+- SOLID, Go style:
+  - SRP: one package/type = one responsibility (`handlers` routes, `news`
+    delivers, `pusher` tracks reads, `subscriptions` stores topics).
+  - OCP/LSP: extend through interfaces and composition; avoid type switches over
+    concrete types.
+  - ISP: keep interfaces small and consumer-side. `sdk.Store` and `sdk.Roster`
+    are deliberately narrow views of `storage.Storage` and `contacts.Service`.
+  - DIP: services must not import infrastructure packages (libp2p, BadgerDB,
+    SSE); inject dependencies via constructors.
+- Clean architecture: the SDK is a library and a composition root. It may wire
+  the core together, but features stay independent of transport and storage.
+- The SDK must not write to stdout or call `os.Exit`; records go through
+  `ghost/logging`, failures are returned as errors.
+- Actor models (`core.Model`): `Update` is a pure state transition and must not
+  do I/O; all side effects go through the returned `core.Effect`. An effect
+  returns a `core.Msg` only when someone reacts to the result; use
+  fire-and-forget (`nil`) otherwise. `Update` must never call
+  `core.Dispatcher.Send` synchronously.
+
+## Coding Style & Naming Conventions
+
+- Go 1.27; format with `gofmt` and pass `golangci-lint` (config in
+  `.golangci.yml`) before committing.
+- Follow standard Go conventions: exported identifiers use `CamelCase`,
+  package/file names use lowercase single words.
+- Every exported type and function requires a Godoc comment (enforced by
+  `godoclint`).
+- Error strings are lowercase, have no trailing punctuation, and use "failed"
+  phrasing (`"failed to X"`). Wrap the cause with `%w`:
+  `fmt.Errorf("failed to load X: %w", err)`.
+- JSON/other non-Go files use Prettier (`printWidth: 100`).
+
+## Conventions
+
+- Wrap errors with `fmt.Errorf("...: %w", err)`.
+- Log through `ghost/logging` (`logging.New`), never the standard `log` package
+  and never `slog.SetDefault` (rejected by `forbidigo`). Levels: `Fail`
+  (Error) when the operation did not achieve its goal, `Warn` when the code
+  handled an abnormal situation and continues (retry, fallback), `Success`
+  (`Info`) for status, `Debug` for the traces `GHOST_LOG_LEVEL=debug` enables.
+  `Success`/`Fail` carry the ✓/✕ prefixes; do not hand-roll them with
+  `WithPrefix`.
+- Do not mix up domain ID types: `types.GhostID` (the short internal contact
+  ID) != `types.PeerID` (the libp2p peer.ID string).
+- Do not edit generated code (`ghost/protocol/*.pb.go`) here: the protobuf
+  messages are generated in the core repository from `message.proto`.
+- Known gaps are marked with `// todo:` next to the code; keep them when moving
+  code around and prefer fixing them in a separate, behavior-preserving change.
+- Keep linter fixes minimal and behavior-preserving.
+
+## Changelog & Releases
+
+- `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+  and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+- Keep the `[Unreleased]` section at the top and add entries there as part of
+  the change set. Categories, in this order: `Backward Incompatible Changes`,
+  `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`.
+- Release by moving the `[Unreleased]` entries under a new
+  `## [vX.Y.Z] - YYYY-MM-DD` heading and leaving `[Unreleased]` in place, then
+  tag `main` with a lightweight tag: `git tag vX.Y.Z`.
+- The module is pre-1.0, so a breaking change to the public API is a `0.x`
+  minor bump (`v0.1.0` → `v0.2.0`) until `v1.0.0`. Raising the required
+  `ghost` version counts as one when it changes an imported type or signature.
+
+## Commit & Pull Request Guidelines
+
+- Never commit or push without explicit approval from the user. Prepare the
+  changes, show what was done, and wait for the user's go-ahead.
+- Before committing Go changes, run `golangci-lint run --fix` and make sure it
+  reports 0 issues; it uses the project `.golangci.yml` and covers
+  `gofmt`/`go vet`.
+- Also run `GOWORK=off go build ./...` and `GOWORK=off go test ./...`: the
+  workspace hides a missing `go.sum` entry for the core module.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification):
+  `type: description`, lowercase and imperative (e.g.
+  `fix: prevent racing of requests`, `feat: add send media content`,
+  `docs: document the public api`).
+- Keep the commit subject within 50 characters.
+- Wrap the commit body at 72 characters: hard-wrap every line at a word
+  boundary, so no body line is longer than 72 characters.
+- Split a change set into thematic commits by slicing what is already on disk:
+  never roll the working tree back, hand-craft intermediate file states or
+  rewrite commits to make every commit in the series build on its own.
+- A file that carries several themes goes into a single commit; only the final
+  state has to pass `go build`, `go test` and the linter.

@@ -1,0 +1,224 @@
+# Ghost Messenger SDK
+
+A Go SDK for building bots for
+[Ghost Messenger](https://github.com/1buran/ghost-messenger), a decentralized
+messenger built on libp2p.
+
+A bot is an ordinary libp2p peer with its own identity and storage. It announces
+itself in the messenger's global room, receives messages from contacts, answers
+commands and can push topic news to its subscribers. This module packages the
+pieces a bot needs — node bootstrap, the bot runtime and the command registry —
+so a useful bot is a `main` package of a few dozen lines.
+
+## Requirements
+
+- Go 1.27 or newer.
+- A Ghost Messenger client (the Android app or the web client) on the same
+  network to talk to the bot.
+
+## Install
+
+```sh
+go get github.com/1buran/ghost-messenger-sdk/bot
+```
+
+The SDK depends on the messenger core,
+`github.com/1buran/ghost-messenger/ghost`; `go get` resolves it automatically.
+The core lives in the `ghost/` subdirectory of its repository, so its releases
+are tagged `ghost/vX.Y.Z` even though `go.mod` requires `vX.Y.Z`.
+
+## Your first bot
+
+[`cmd/bot`](cmd/bot) in this repository is the smallest useful bot: it echoes
+text back and answers `/ping`. Create a module and a `main.go`:
+
+```sh
+mkdir my-bot && cd my-bot
+go mod init example.com/my-bot
+```
+
+```go
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+
+	"github.com/1buran/ghost-messenger/ghost/protocol"
+	"github.com/1buran/ghost-messenger-sdk/bot"
+)
+
+// EchoBot embeds the SDK bot and adds the handlers this bot answers with.
+type EchoBot struct {
+	bot.Bot
+}
+
+// Echo acknowledges the incoming message and sends the same text back.
+func (e *EchoBot) Echo(msg *protocol.GhostMessage) {
+	_ = e.SendAck(msg.GetId(), msg.SenderID())
+	_, _ = e.SendMessage(msg.GetText(), msg.SenderID())
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	home, _ := os.UserHomeDir()
+
+	echo := &EchoBot{Bot: *bot.NewBot(ctx, "Echo", filepath.Join(home, ".ghost-echo-bot"))}
+	echo.SetCommand("/ping", "ping bot", "", func(msg *protocol.GhostMessage) {
+		_, _ = echo.SendMessage("pong", msg.SenderID())
+	})
+	echo.SetReply(protocol.GhostMessage_TEXT, echo.Echo)
+
+	echo.RunForever(ctx)
+}
+```
+
+```sh
+go mod tidy
+go run .
+```
+
+`NewBot` creates the storage and the node key under the given path on first
+start, starts the libp2p host and registers the built-in commands. `RunForever`
+announces the bot, serves the bot and chat streams and blocks until the context
+is cancelled.
+
+Start the messenger client (the web client is handy for a second local peer) and
+find the bot through the global room: it appears as a normal contact. Send it a
+text message and it echoes, send `/ping` and it answers `pong`.
+
+`NewBot` panics if the node cannot start (storage or key failure). A distinct
+storage path is a distinct bot identity.
+
+## The bot runtime
+
+`bot.NewBot(ctx, name, storagePath)` returns a `*Bot` with these commands
+already registered:
+
+| Command | Description |
+| --- | --- |
+| `/start` | add the sender to the roster and send the manifest |
+| `/stop` | remove the sender from the roster and drop its subscriptions |
+| `/help` | send the list of commands |
+| `/update` | re-send the bot manifest |
+| `/subscribe [topics]` | subscribe the sender to topics |
+| `/unsubscribe [topics]` | unsubscribe the sender |
+| `/subscriptions` | list the sender's topics |
+
+Add your own through the same registry:
+
+```go
+b.SetCommand("/ping", "ping bot", "", onPing)   // command handler
+b.SetReply(protocol.GhostMessage_TEXT, onText)  // handler for a message type
+```
+
+`SetCommand` takes the command, the description shown by `/help` and in the
+manifest, the argument placeholder and the action. `SetReply` handles an
+incoming `protocol.GhostMessage_Type` — `TEXT`, `ACK` and the other types the
+protocol defines. A handler receives the whole `*protocol.GhostMessage`.
+
+Note that the `/help`, `/start`, `/stop`, `/update`, `/subscribe`,
+`/unsubscribe` and `/subscriptions` commands stay registered; a `SetReply` for
+`TEXT` replaces the default greeting, so decide whether unknown text should hit
+your handler or the built-in commands first.
+
+### Sending
+
+The recipient of every send is a `types.GhostID`, which `msg.SenderID()`
+returns:
+
+```go
+id, err := b.SendMessage("hello", msg.SenderID()) // text, returns the message ID
+err = b.SendAck(msg.GetId(), msg.SenderID())      // acknowledge a message
+_, _ = b.SendHTML("<b>hi</b>", msg.SenderID())    // HTML, sanitized by the client
+b.SendManifest(msg.SenderID())                    // the bot command manifest
+```
+
+### Greetings
+
+By default the bot replies to any text message with "send /start". Replace it:
+
+```go
+b.SetGreetings("Hello! I am the news bot. Send /help to see what I can do.")
+```
+
+### Storage
+
+`b.Database()` returns the underlying BadgerDB for your own keys — task queues,
+scraped results, anything:
+
+```go
+db := b.Database()
+```
+
+## Pushing news to subscribers
+
+A bot with news enabled publishes items to a *topic*; every subscriber of that
+topic receives them, and their acknowledgement advances a per-user read cursor.
+Each minute the news loop looks at the connected contacts of the roster and
+delivers their unread items.
+
+```go
+b := bot.NewBot(ctx, "News", storagePath).
+	WithNews().                // deliver news to connected subscribers
+	WithConnectSubscribers()   // keep a connection to the known subscribers
+
+// A plain-text item on the topic "releases"; returns the event ID.
+_, _ = b.PublishNews("releases", []byte("v0.2.0 is out"), false)
+
+// An HTML item that expires after 30 days instead of being kept forever.
+_, _ = b.PublishNewsWithTTL("releases", []byte("<b>v0.2.0</b> is out"), true,
+	30*24*time.Hour)
+```
+
+Users subscribe with `/subscribe releases` and stop with
+`/unsubscribe releases`; `/subscriptions` lists their topics. Without
+`WithNews` the bot still stores subscriptions but never pushes anything.
+
+## Logs
+
+The SDK logs through the messenger's `ghost/logging`. Set the level with
+`GHOST_LOG_LEVEL`:
+
+```sh
+GHOST_LOG_LEVEL=debug go run .   # info by default; debug adds the traces
+```
+
+## Packages
+
+| Package | Contents |
+| --- | --- |
+| `github.com/1buran/ghost-messenger-sdk` | `Init`, `Store`, `Roster` — store, identity, roster and host bootstrap |
+| `.../bot` | `Bot`, `NewBot`, commands, senders, the run loop, news publishing |
+| `.../bot/handlers` | the command and message-type registry |
+| `.../bot/news` | topic news publishing and delivery |
+| `.../bot/pusher` | push tracking and the per-user read cursor |
+| `.../bot/subscriptions` | per-user topic subscriptions |
+
+Use `go doc` for the full API:
+
+```sh
+go doc github.com/1buran/ghost-messenger-sdk/bot
+```
+
+## Development
+
+See [AGENTS.md](AGENTS.md) for the architecture, the conventions and the
+`go.work` setup used to develop against a live `ghost-messenger` checkout, and
+[CHANGELOG.md](CHANGELOG.md) for the release history.
+
+```sh
+go build ./...
+go test ./...
+golangci-lint run --fix
+go run ./cmd/bot    # the example echo bot
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

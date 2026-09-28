@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Backward Incompatible Changes
+
+- The SDK is a standalone module now: `github.com/1buran/ghost-messenger/ghost/sdk`
+  and its `bot`, `handlers`, `news`, `pusher` and `subscriptions` subpackages no
+  longer resolve. Import `github.com/1buran/ghost-messenger-sdk` and its `bot/...`
+  subpackages instead, and add the new module to `go.mod`.
+- The module requires the messenger core
+  `github.com/1buran/ghost-messenger/ghost v0.2.0`. That module lives in the
+  `ghost/` subdirectory of its repository, so `v0.2.0` is the git tag
+  `ghost/v0.2.0`; a plain `v0.2.0` tag does not resolve.
+
+### Added
+
+- The root package `sdk` with `sdk.Init`, which opens the BadgerDB store, loads
+  or creates the node key, derives the `types.GhostID`, builds the roster and
+  starts the libp2p host in one call, plus the narrow `sdk.Store` and
+  `sdk.Roster` interfaces it exposes to consumers.
+- `bot.NewBot` and the bot runtime: the command registry, message-type replies,
+  text, HTML and acknowledgement senders, the greetings message and
+  `RunForever`, which announces the bot in the global room and its own room and
+  serves the bot and chat streams.
+- The built-in commands `/start`, `/stop`, `/help`, `/update`, `/subscribe`,
+  `/unsubscribe` and `/subscriptions`.
+- `SetCommand` and `SetReply` to register custom commands and handlers for an
+  incoming `protocol.GhostMessage_Type`.
+- `SetGreetings` to replace the default "send /start" reply, and `Database` to
+  reach the underlying BadgerDB for bot-specific keys.
+- `bot/handlers`: the command and reply registry (`Set`, `SetReplyOn`, `Regex`,
+  `Get`, `GetReplyFor`, `AllCommands`, `Desc`, `Arg`).
+- `bot/news`: `Publish` and `PublishWithTTL` to store topic news, and `Fetch`,
+  which delivers the unread items of every subscribed topic to a user (capped at
+  five text and five HTML items per topic per minute).
+- `bot/pusher`: push tracking with a short TTL and the per-user read cursor that
+  an acknowledgement advances.
+- `bot/subscriptions`: topic subscriptions per user, bulk removal and the
+  subscribe/unsubscribe confirmations.
+- `WithNews` and `WithConnectSubscribers` to enable news delivery and the
+  subscribers connector, and `PublishNews` / `PublishNewsWithTTL` on the bot.
+- `cmd/bot`: the echo bot example (`/ping`, `/html` and an echo reply to every
+  text message) and the only `main` in the module.
+- The embedded `bot/templates` for the `/help` output and the bot command
+  manifest.
+- `GHOST_LOG_LEVEL` controls the bot log level: `info` by default, `debug`
+  enables the trace records.
+
+### Changed
+
+- Logging goes through `ghost/logging` instead of the standard `log` package, so
+  the bot's records reach the console and the UI log tab in the messenger
+  format and obey `GHOST_LOG_LEVEL`. `Success`/`Fail` carry the ✓/✕ prefixes;
+  high-frequency traces moved to `Debug` and transient failures to `Warn`.
+- Each package scopes its records with its component (`bot`, `news`, `pusher`),
+  and the SDK root logs as `init`.
