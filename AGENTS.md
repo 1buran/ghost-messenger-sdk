@@ -218,6 +218,10 @@ repository root, unlike the core.
 - The module is pre-1.0, so a breaking change to the public API is a `0.x`
   minor bump (`v0.1.0` → `v0.2.0`) until `v1.0.0`. Raising the required
   `ghost` version counts as one when it changes an imported type or signature.
+- Every changelog update comes with a readme check: the examples in `README.md`
+  are the API a consumer copies, so walk each of them against the code of
+  `cmd/bot` (the reference bot) and fix what no longer compiles or lies. The
+  same check runs before tagging a release.
 
 ## Commit & Pull Request Guidelines
 
