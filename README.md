@@ -285,7 +285,9 @@ them, never by hand.
 Inputs: VERSION
 
 Tag the release commit of `main` and publish it, after the `[Unreleased]`
-entries have moved under the new version
+entries have moved under the new version. The task is re-runnable: a tag or a
+release that is already there is kept, so a run interrupted halfway is finished
+by running it again.
 
 ```
 TAG="v${VERSION}"
@@ -293,9 +295,14 @@ if [ -n "$(git status --porcelain)" ]; then
     echo "❌ the tree is dirty, commit first"
     exit 1
 fi
-git tag "$TAG"
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+    echo "ℹ️ the tag $TAG exists, keeping it"
+else
+    git tag "$TAG"
+fi
 git push origin main "$TAG"
-gh release create "$TAG" --title "$TAG" --generate-notes
+gh release view "$TAG" >/dev/null 2>&1 ||
+    gh release create "$TAG" --title "$TAG" --generate-notes
 echo "✅ $TAG released"
 ```
 
