@@ -128,14 +128,18 @@ GOWORK=off go get github.com/1buran/ghost-messenger@vX.Y.Z
 `gofmt` and `go vet` are covered by golangci-lint; run them directly only for
 spot checks.
 
-CI runs the same lint and the tests on every push and pull request via CircleCI
-(`.circleci/config.yml`). Both jobs fetch the private core over SSH: the deploy
-key CircleCI creates for this project reaches this repository only, so the
-project needs one more SSH key for `github.com` with read access to the core —
-an additional key in Project Settings → SSH Keys (the public part as a deploy
-key of the core), or the user key with the GitHub OAuth app. The `prepare`
-command prints the keys added to the agent and checks that `ls-remote` of the
-core succeeds, so a missing key fails there and not inside `go mod download`.
+CI runs the same lint and the tests on pushes and pull requests via CircleCI.
+`.circleci/config.yml` is a setup pipeline: the `path-filtering` orb diffs the
+push against `main` and continues into `.circleci/continue-config.yml` (the jobs
+`lint` and `test`) only for a `*.go` or `*.txt` file, `go.mod`, `go.sum`,
+`.golangci.yml` or anything under `.circleci/`; a docs-only push stops at the
+setup job. Both jobs fetch the private core over SSH: the deploy key CircleCI
+creates for this project reaches this repository only, so the project needs one
+more SSH key for `github.com` with read access to the core — an additional key
+in Project Settings → SSH Keys (the public part as a deploy key of the core), or
+the user key with the GitHub OAuth app. The `prepare` command prints the keys
+added to the agent and checks that `ls-remote` of the core succeeds, so a missing
+key fails there and not inside `go mod download`.
 The test job prints the total coverage, stores the HTML report as an artifact,
 and on `main` patches the secret gist that feeds the coverage badge in the
 README; the project therefore needs `GH_TOKEN` (a GitHub token with the `gist`
