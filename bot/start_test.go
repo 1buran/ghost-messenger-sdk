@@ -255,6 +255,10 @@ func TestStopForgetsTheUser(t *testing.T) {
 	if err := b.subs.Subscribe(c.id, "releases"); err != nil {
 		t.Fatalf("❌ failed to subscribe the client: %v", err)
 	}
+	// the notification of the subscription is still waiting for its ack
+	if err := b.subs.RegisterSubscribeNotify("sub-notify-1", c.id); err != nil {
+		t.Fatalf("❌ failed to register the subscribe notification: %v", err)
+	}
 	if err := b.pusher.UpdateLastRead(c.id, "event-1"); err != nil {
 		t.Fatalf("❌ failed to move the read cursor: %v", err)
 	}
@@ -291,6 +295,9 @@ func TestStopForgetsTheUser(t *testing.T) {
 	}
 	if cursor, err := b.pusher.LastRead(c.id); err != nil || cursor != nil {
 		t.Fatalf("❌ the read cursor is %q (err %v), want none", cursor, err)
+	}
+	if user, err := b.subs.SubscribeConfirmation("sub-notify-1"); err == nil {
+		t.Fatalf("❌ the subscribe notification survived /stop: %q", user)
 	}
 
 	// the ack of the push that was in flight must not bring the user back

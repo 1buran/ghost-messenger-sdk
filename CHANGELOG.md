@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pusher.Service.DeletePushes(user)` drops the pushes of a user that are still
   waiting for an ack; the bot calls it on `/stop`, so an ack that arrives later
   does not restore the read cursor of a user the bot has forgotten.
+- `subscriptions.Service.DeleteSubscribeNotifies(user)` drops the subscribe
+  notifications of a user that are still waiting for an ack; the bot calls it on
+  `/stop`, so the records of the users that come and go do not pile up in the
+  database of a long-lived bot.
 
 ### Removed
 
@@ -44,8 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all — otherwise it has nobody to write to). The notice about a refused message
   goes the same direct way, so a stranger that is throttled learns about it too.
   `/stop` sends the unsubscribe control and the farewell while the address is
-  still known, and then drops the contact, the subscriptions, the pushes that
-  were waiting for an ack and the read cursor of the user.
+  still known, and then drops everything the bot holds about the user: the
+  contact, the subscriptions, the notifications and the pushes that were waiting
+  for an ack, and the read cursor.
 
 ## [v0.3.0] - 2026-09-29
 

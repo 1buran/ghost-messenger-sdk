@@ -115,3 +115,27 @@ func TestServiceSubscribeConfirmation(t *testing.T) {
 		t.Fatalf("❌ SubscribeConfirmation = %q, want ghost-1", user)
 	}
 }
+
+func TestServiceDeleteSubscribeNotifiesDropsOnlyTheNotifiesOfTheUser(t *testing.T) {
+	t.Parallel()
+
+	svc := NewService(testRepo{db: newTestDB(t)})
+
+	if err := svc.RegisterSubscribeNotify("sub-1", "ghost-1"); err != nil {
+		t.Fatal("❌", err)
+	}
+	if err := svc.RegisterSubscribeNotify("sub-2", "ghost-2"); err != nil {
+		t.Fatal("❌", err)
+	}
+
+	if err := svc.DeleteSubscribeNotifies("ghost-1"); err != nil {
+		t.Fatal("❌", err)
+	}
+
+	if user, err := svc.SubscribeConfirmation("sub-1"); err == nil {
+		t.Fatalf("❌ SubscribeConfirmation of the dropped notify = %q, want an error", user)
+	}
+	if user, err := svc.SubscribeConfirmation("sub-2"); err != nil || user != "ghost-2" {
+		t.Fatalf("❌ SubscribeConfirmation of the other user = %q, %v, want ghost-2, nil", user, err)
+	}
+}

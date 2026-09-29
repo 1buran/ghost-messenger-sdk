@@ -48,6 +48,49 @@ func (s *Service) RegisterSubscribeNotify(msgID string, user types.GhostID) erro
 	return dbutil.Save(s.repo.Database(), subscribePrefix+msgID, []byte(user))
 }
 
+// DeleteSubscribeNotifies drops the pending subscribe notifications of the user:
+// the bot calls it when the user leaves with /stop, so the records of the users
+// that came and went do not pile up in the database. The notifications are keyed
+// by the message they answer, not by the user, so this walks the records of the
+// prefix; /stop is rare enough for that cost.
+func (s *Service) DeleteSubscribeNotifies(user types.GhostID) error {
+	var keys [][]byte
+
+	err := s.repo.Database().View(func(txn *badger.Txn) error {
+		prefix := []byte(subscribePrefix)
+		it := txn.NewIterator(badger.DefaultIteratorOptions)
+		defer it.Close()
+
+		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
+			item := it.Item()
+			val, err := item.ValueCopy(nil)
+			if err != nil {
+				return err
+			}
+			if types.GhostID(val) == user {
+				keys = append(keys, item.KeyCopy(nil)) // note: the key is reused by the iterator
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(keys) == 0 {
+		return nil
+	}
+
+	return s.repo.Database().Update(func(txn *badger.Txn) error {
+		for _, key := range keys {
+			if err := txn.Delete(key); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Subscribe saves a subscription of the user to the topic.
 func (s *Service) Subscribe(user types.GhostID, topic string) error {
 	key := subscriptionsPrefix + string(user) + ":" + topic // follow:123Qs...:breaking news!

@@ -161,9 +161,10 @@ bot would collect strangers. Any other message of a user the bot does not know
 gets the greeting that asks for `/start`, delivered straight to the peer of the
 message and without saving the user; the notice about a throttled message of a
 stranger goes the same way. `/stop` sends the unsubscribe control and the
-farewell while the address is still known, and then drops the contact with the
-subscriptions, the pushes that were waiting for an ack and the read cursor of
-the user; the client drops the bot spec when it gets that unsubscribe.
+farewell while the address is still known, and then drops everything the bot
+holds about the user: the contact, the subscriptions, the notifications and the
+pushes that were waiting for an ack, and the read cursor; the client drops the
+bot spec when it gets that unsubscribe.
 
 ### Throttling
 

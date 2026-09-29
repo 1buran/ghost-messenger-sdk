@@ -67,6 +67,9 @@ func (b *Bot) Stop(msg *protocol.GhostMessage) {
 	if err := b.subs.DeleteAllSubscriptions(user); err != nil {
 		logger.Fail("failed to delete all subscriptions", "user", user, "error", err)
 	}
+	if err := b.subs.DeleteSubscribeNotifies(user); err != nil {
+		logger.Fail("failed to delete the subscribe notifications", "user", user, "error", err)
+	}
 	if err := b.pusher.DeletePushes(user); err != nil {
 		logger.Fail("failed to delete the pending pushes", "user", user, "error", err)
 	}
