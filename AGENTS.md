@@ -129,13 +129,19 @@ GOWORK=off go get github.com/1buran/ghost-messenger@vX.Y.Z
 spot checks.
 
 CI runs the same lint and the tests on every push and pull request via CircleCI
-(`.circleci/config.yml`). Both jobs fetch the private core over SSH with the
-user key CircleCI adds to the agent; the test job prints the total coverage,
-stores the HTML report as an artifact, and on `main` patches the secret gist
-that feeds the coverage badge in the README. The project therefore needs
-`GH_TOKEN` (a GitHub token with the `gist` scope) and `GIST_ID` (the gist with
-`coverage.json`; its id is also the one in the badge URL) in the environment
-variables — without them the badge step only says so and skips.
+(`.circleci/config.yml`). Both jobs fetch the private core over SSH: the deploy
+key CircleCI creates for this project reaches this repository only, so the
+project needs one more SSH key for `github.com` with read access to the core —
+an additional key in Project Settings → SSH Keys (the public part as a deploy
+key of the core), or the user key with the GitHub OAuth app. The `prepare`
+command prints the keys added to the agent and checks that `ls-remote` of the
+core succeeds, so a missing key fails there and not inside `go mod download`.
+The test job prints the total coverage, stores the HTML report as an artifact,
+and on `main` patches the secret gist that feeds the coverage badge in the
+README; the project therefore needs `GH_TOKEN` (a GitHub token with the `gist`
+scope) and `GIST_ID` (the gist with `coverage.json`; its id is also the one in
+the badge URL) in the environment variables — without them the badge step only
+says so and skips.
 
 The release tags of this module are plain `vX.Y.Z` — the module is at the
 repository root, unlike the core.

@@ -1,8 +1,10 @@
 version: 2.1
 
 # The SDK depends on the private core (github.com/1buran/ghost-messenger), so
-# every job fetches modules over SSH: the deploy key of this project is scoped
-# to this repository, while the user key added below reaches the core as well.
+# every job fetches modules over SSH. The deploy key CircleCI creates for this
+# project is scoped to this repository only, so the project needs one more key
+# with read access to the core: an additional SSH key for github.com in
+# Project Settings > SSH Keys (or the user key, with the GitHub OAuth app).
 # The test job publishes the coverage badge through a secret gist and needs
 # GH_TOKEN (gist scope) and GIST_ID in the project environment variables.
 
@@ -10,10 +12,15 @@ commands:
   prepare:
     steps:
       - checkout
-      - add_ssh_keys # all user keys; pin fingerprints if the agent offers too many
+      - add_ssh_keys # all keys of the project; pin fingerprints if the agent offers too many
       - run:
           name: Fetch private modules over SSH
           command: git config --global url."git@github.com:".insteadOf "https://github.com/"
+      - run:
+          name: Check access to the private core
+          command: |
+            ssh-add -l || true
+            git ls-remote git@github.com:1buran/ghost-messenger HEAD
       - restore_cache:
           keys:
             - go-mod-v1-{{ checksum "go.sum" }}
