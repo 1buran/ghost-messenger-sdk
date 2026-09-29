@@ -1,0 +1,99 @@
+version: 2.1
+
+# The SDK depends on the private core (github.com/1buran/ghost-messenger), so
+# every job fetches modules over SSH: the deploy key of this project is scoped
+# to this repository, while the user key added below reaches the core as well.
+# The test job publishes the coverage badge through a secret gist and needs
+# GH_TOKEN (gist scope) and GIST_ID in the project environment variables.
+
+commands:
+  prepare:
+    steps:
+      - checkout
+      - add_ssh_keys # all user keys; pin fingerprints if the agent offers too many
+      - run:
+          name: Fetch private modules over SSH
+          command: git config --global url."git@github.com:".insteadOf "https://github.com/"
+      - restore_cache:
+          keys:
+            - go-mod-v1-{{ checksum "go.sum" }}
+      - run:
+          name: Install dependencies
+          command: go mod download
+      - save_cache:
+          key: go-mod-v1-{{ checksum "go.sum" }}
+          paths:
+            - "/home/circleci/go/pkg/mod"
+
+jobs:
+  lint:
+    docker:
+      - image: cimg/go:1.27
+    environment:
+      GOPRIVATE: "github.com/1buran/*"
+    steps:
+      - prepare
+      - run:
+          name: Install golangci-lint
+          command: |
+            curl -fL --retry 3 -o /tmp/golangci-lint.tar.gz \
+              https://github.com/golangci/golangci-lint/releases/download/v2.13.2/golangci-lint-2.13.2-linux-amd64.tar.gz
+            tar -xzf /tmp/golangci-lint.tar.gz -C /tmp
+            mkdir -p "$(go env GOPATH)/bin"
+            mv /tmp/golangci-lint-2.13.2-linux-amd64/golangci-lint "$(go env GOPATH)/bin/golangci-lint"
+      - run:
+          name: Run golangci-lint
+          command: golangci-lint run --timeout=5m
+
+  test:
+    docker:
+      - image: cimg/go:1.27
+    environment:
+      GOPRIVATE: "github.com/1buran/*"
+    steps:
+      - prepare
+      - run:
+          name: Run go test with coverage
+          command: go test -v -coverprofile=/tmp/coverage.out ./...
+      - run:
+          name: Show coverage summary
+          command: go tool cover -func=/tmp/coverage.out | tail -1
+      - run:
+          name: Build coverage report
+          command: go tool cover -html=/tmp/coverage.out -o /tmp/coverage.html
+      - store_artifacts:
+          path: /tmp/coverage.html
+          destination: coverage
+      - run:
+          name: Update coverage badge
+          command: |
+            set -euo pipefail
+            PCT=$(go tool cover -func=/tmp/coverage.out | tail -1 | awk '{printf "%.0f", $3}')
+            if [ "$PCT" -ge 80 ]; then
+              COLOR=brightgreen
+            elif [ "$PCT" -ge 60 ]; then
+              COLOR=yellow
+            else
+              COLOR=red
+            fi
+            if [ "${CIRCLE_BRANCH:-}" != "main" ]; then
+              echo "Skipping badge update: not on main branch"
+              exit 0
+            fi
+            if [ -z "${GH_TOKEN:-}" ] || [ -z "${GIST_ID:-}" ]; then
+              echo "GH_TOKEN or GIST_ID is not set, skipping badge update"
+              exit 0
+            fi
+            INNER=$(printf '{"schemaVersion":1,"label":"coverage","message":"%s%%","color":"%s"}' "$PCT" "$COLOR")
+            ESCAPED=$(printf '%s' "$INNER" | sed 's/"/\\"/g')
+            PAYLOAD=$(printf '{"files":{"coverage.json":{"content":"%s"}}}' "$ESCAPED")
+            curl -sS --fail-with-body -X PATCH "https://api.github.com/gists/${GIST_ID}" \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -d "$PAYLOAD"
+
+workflows:
+  ci:
+    jobs:
+      - lint
+      - test

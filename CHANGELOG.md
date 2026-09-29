@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Continuous integration on CircleCI (`.circleci/config.yml`): every push and
+  pull request runs `golangci-lint` and the tests, the modules of the private
+  core are fetched over SSH, the HTML coverage report is stored as a build
+  artifact, and on `main` the total percentage is published to a secret gist
+  that feeds the coverage badge in the README.
+
 ## [v0.3.0] - 2026-09-29
 
 ### Backward Incompatible Changes
