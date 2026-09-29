@@ -60,7 +60,7 @@ import (
 
 // EchoBot embeds the SDK bot and adds the handlers this bot answers with.
 type EchoBot struct {
-	bot.Bot
+	*bot.Bot
 }
 
 // Echo acknowledges the incoming message and sends the same text back.
@@ -72,18 +72,32 @@ func (e *EchoBot) Echo(msg *bot.GhostMessage) {
 func main() {
 	sdk.SetLogLevel(os.Getenv("GHOST_LOG_LEVEL"))
 
+	logger := sdk.NewLogger("my-bot")
+	if err := run(); err != nil {
+		logger.Fail("failed to start the bot", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	home, _ := os.UserHomeDir()
 
-	echo := &EchoBot{Bot: *bot.NewBot(ctx, "Echo", filepath.Join(home, ".ghost-echo-bot"))}
+	b, err := bot.NewBot(ctx, "Echo", filepath.Join(home, ".ghost-echo-bot"))
+	if err != nil {
+		return err
+	}
+
+	echo := &EchoBot{Bot: b}
 	echo.SetCommand("/ping", "ping bot", "", func(msg *bot.GhostMessage) {
 		_, _ = echo.SendMessage("pong", msg.SenderID())
 	})
 	echo.SetReply(bot.GhostMessageText, echo.Echo)
 
 	echo.RunForever(ctx)
+	return nil
 }
 ```
 
@@ -101,13 +115,13 @@ Start the messenger client (the web client is handy for a second local peer) and
 find the bot through the global room: it appears as a normal contact. Send it a
 text message and it echoes, send `/ping` and it answers `pong`.
 
-`NewBot` panics if the node cannot start (storage or key failure). A distinct
-storage path is a distinct bot identity.
+`NewBot` returns an error if the node cannot start (storage or key failure); the
+bot above logs it and stops. A distinct storage path is a distinct bot identity.
 
 ## The bot runtime
 
-`bot.NewBot(ctx, name, storagePath)` returns a `*Bot` with these commands
-already registered:
+`bot.NewBot(ctx, name, storagePath)` returns a `*Bot` (and an error) with these
+commands already registered:
 
 | Command | Description |
 | --- | --- |
@@ -135,6 +149,24 @@ Note that the `/help`, `/start`, `/stop`, `/update`, `/subscribe`,
 `/unsubscribe` and `/subscriptions` commands stay registered; a `SetReply` for
 `TEXT` replaces the default greeting, so decide whether unknown text should hit
 your handler or the built-in commands first.
+
+### Throttling
+
+Without `WithThrottle` the bot accepts messages as fast as a peer sends them. The
+option limits them per user: after an allowed message the same user waits `delay`
+before the bot accepts the next one, and `maxUsers` caps how many users are
+tracked at once. A user that stops is forgotten after ten delays, so the cap is
+about the users seen recently, not about the lifetime of the process.
+
+```go
+if b, err = b.WithThrottle(100, time.Second); err != nil {
+	logger.Fail("failed to enable the throttle", "error", err)
+	os.Exit(1)
+}
+```
+
+A throttled user is told about it at most once per minute instead of on every
+refused message.
 
 ### Sending
 
@@ -173,9 +205,14 @@ Each minute the news loop looks at the connected contacts of the roster and
 delivers their unread items.
 
 ```go
-b := bot.NewBot(ctx, "News", storagePath).
-	WithNews().                // deliver news to connected subscribers
-	WithConnectSubscribers()   // keep a connection to the known subscribers
+b, err := bot.NewBot(ctx, "News", storagePath)
+if err != nil {
+	logger.Fail("failed to create the bot", "error", err)
+	os.Exit(1)
+}
+
+b.WithNews().                // deliver news to connected subscribers
+	WithConnectSubscribers() // keep a connection to the known subscribers
 
 // A plain-text item on the topic "releases"; returns the event ID.
 _, _ = b.PublishNews("releases", []byte("v0.2.0 is out"), false)
