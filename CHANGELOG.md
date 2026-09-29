@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.3.0] - 2026-09-29
+
 ### Backward Incompatible Changes
 
 - `bot.NewBot` returns `(*Bot, error)` instead of `*Bot`: a bot no longer starts
