@@ -193,6 +193,11 @@ _, _ = b.SendHTML("<b>hi</b>", msg.SenderID())    // HTML, sanitized by the clie
 b.SendManifest(msg.SenderID())                    // the bot command manifest
 ```
 
+A send reaches a user the bot has saved in the roster: the address of a
+`GhostID` is what `/start` records for it. The handlers see the users of the
+roster as well — a message of anyone else is answered with the greeting that
+asks for `/start`, straight to the peer of that message.
+
 ### Greetings
 
 By default the bot replies to any text message with "send /start". The same
