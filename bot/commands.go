@@ -44,29 +44,31 @@ func (b *Bot) Subscriptions(msg *protocol.GhostMessage) {
 	_, _ = b.im.SendText(buf.String(), msg.SenderID())
 }
 
-// Start send bot spec to user and add the user to bot roster.
+// Start answers the message sender with the bot manifest. The roster knows the
+// sender by the time a command runs (see joinOnStart), so the bot can address
+// the reply of a client it meets for the first time.
 func (b *Bot) Start(msg *protocol.GhostMessage) {
-	user := msg.SenderID()
-	if err := b.roster.Add(b.roster.PeerID(user), false); err != nil {
-		logger.Fail("failed add user to roster", "error", err)
-		return
-	}
 	b.Meet(msg)
 }
 
-// Stop removes the sender from the bot roster and unsubscribes them from all topics.
+// Stop removes the sender from the bot roster and drops everything the bot
+// holds about the user: the subscriptions and the read cursor of the news. The
+// unsubscribe control and the farewell go first: both are addressed through the
+// roster, so after the deletion there is nowhere to send them.
 func (b *Bot) Stop(msg *protocol.GhostMessage) {
 	user := msg.SenderID()
+
+	b.im.SendUnsubscribe(b.room, user)
+	if _, err := b.im.SendText(unsubscribedFarewell, user); err != nil {
+		logger.Fail("failed to send the farewell", "user", user, "error", err)
+	}
 
 	b.roster.Delete(user)
 	if err := b.subs.DeleteAllSubscriptions(user); err != nil {
 		logger.Fail("failed to delete all subscriptions", "user", user, "error", err)
 	}
-
-	unsID := b.im.SendUnsubscribe(b.room, user)
-	if err := b.subs.RegisterUnsubscribeNotify(unsID, user); err != nil {
-		logger.Fail("failed to register unsubscribe notification",
-			"user", user, "error", err)
+	if err := b.pusher.DeleteLastRead(user); err != nil {
+		logger.Fail("failed to delete the read cursor", "user", user, "error", err)
 	}
 }
 

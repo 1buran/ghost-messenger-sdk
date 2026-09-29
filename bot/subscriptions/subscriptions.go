@@ -12,8 +12,7 @@ import (
 const (
 	subscriptionsPrefix = "subscriptions:" // follow topics
 
-	subscribePrefix   = "sub:"
-	unsubscribePrefix = "uns:"
+	subscribePrefix = "sub:"
 )
 
 type Repository interface {
@@ -49,11 +48,6 @@ func (s *Service) RegisterSubscribeNotify(msgID string, user types.GhostID) erro
 	return dbutil.Save(s.repo.Database(), subscribePrefix+msgID, []byte(user))
 }
 
-// RegisterUnsubscribeNotify stores a pending unsubscribe notification for msgID.
-func (s *Service) RegisterUnsubscribeNotify(msgID string, user types.GhostID) error {
-	return dbutil.Save(s.repo.Database(), unsubscribePrefix+msgID, []byte(user))
-}
-
 // Subscribe saves a subscription of the user to the topic.
 func (s *Service) Subscribe(user types.GhostID, topic string) error {
 	key := subscriptionsPrefix + string(user) + ":" + topic // follow:123Qs...:breaking news!
@@ -68,14 +62,6 @@ func (s *Service) Unsubscribe(user types.GhostID, topic string) error {
 
 func (s *Service) SubscribeConfirmation(subID string) (user types.GhostID, _ error) {
 	data, err := dbutil.Load(s.repo.Database(), subscribePrefix+subID)
-	if err != nil {
-		return "", err
-	}
-	return types.GhostID(data), nil
-}
-
-func (s *Service) UnsubscribeConfirmation(subID string) (user types.GhostID, _ error) {
-	data, err := dbutil.Load(s.repo.Database(), unsubscribePrefix+subID)
 	if err != nil {
 		return "", err
 	}

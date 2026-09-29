@@ -115,21 +115,3 @@ func TestServiceSubscribeConfirmation(t *testing.T) {
 		t.Fatalf("❌ SubscribeConfirmation = %q, want ghost-1", user)
 	}
 }
-
-func TestServiceUnsubscribeConfirmation(t *testing.T) {
-	t.Parallel()
-
-	svc := NewService(testRepo{db: newTestDB(t)})
-
-	if err := svc.RegisterUnsubscribeNotify("uns-1", "ghost-1"); err != nil {
-		t.Fatal("❌", err)
-	}
-
-	user, err := svc.UnsubscribeConfirmation("uns-1")
-	if err != nil {
-		t.Fatal("❌", err)
-	}
-	if user != "ghost-1" {
-		t.Fatalf("❌ UnsubscribeConfirmation = %q, want ghost-1", user)
-	}
-}

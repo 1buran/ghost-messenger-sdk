@@ -9,11 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Continuous integration on CircleCI (`.circleci/config.yml`): every push and
-  pull request runs `golangci-lint` and the tests, the modules of the private
+- Continuous integration on CircleCI: a setup pipeline
+  (`.circleci/config.yml`) runs `golangci-lint` and the tests
+  (`.circleci/continue-config.yml`) on every push and pull request that touches
+  a `*.go` or `*.txt` file, `go.mod`, `go.sum`, `.golangci.yml` or the CI config
+  itself, so a docs-only push stops at the setup job. The modules of the private
   core are fetched over SSH, the HTML coverage report is stored as a build
   artifact, and on `main` the total percentage is published to a secret gist
   that feeds the coverage badge in the README.
+- `pusher.Service.DeleteLastRead(user)` drops the read cursor of a user; the bot
+  calls it on `/stop`, so a later subscription of the same user does not resume
+  the cursor of the previous visit.
+
+### Removed
+
+- `subscriptions.Service.RegisterUnsubscribeNotify` and
+  `subscriptions.Service.UnsubscribeConfirmation`: `/stop` says goodbye before it
+  forgets the user, so a confirmation that arrives later has no address left to
+  be delivered to.
+
+### Fixed
+
+- A bot answers the first `/start` of a user it has not saved. The roster held
+  no peer address for such a user, so `/start` sent the manifest to the peer ID
+  the bot could not resolve (the empty string) — and stored that empty address
+  as a contact: a new client received no spec at all, and the roster grew a
+  bogus entry. The bot now records the peer the message came from when `/start`
+  arrives, and there only: any other message from an unknown user gets the
+  greeting that asks for `/start`, delivered straight to the peer of the message,
+  so a bot does not collect the strangers that write to it (a client keeps them
+  all — otherwise it has nobody to write to). `/stop` sends the unsubscribe
+  control and the farewell while the address is still known, and then drops the
+  contact, the subscriptions and the read cursor of the user.
 
 ## [v0.3.0] - 2026-09-29
 

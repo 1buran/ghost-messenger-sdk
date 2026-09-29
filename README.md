@@ -128,7 +128,7 @@ commands already registered:
 | Command | Description |
 | --- | --- |
 | `/start` | add the sender to the roster and send the manifest |
-| `/stop` | remove the sender from the roster and drop its subscriptions |
+| `/stop` | remove the sender from the roster and drop its subscriptions and read cursor |
 | `/help` | send the list of commands |
 | `/update` | re-send the bot manifest |
 | `/subscribe [topics]` | subscribe the sender to topics |
@@ -151,6 +151,17 @@ Note that the `/help`, `/start`, `/stop`, `/update`, `/subscribe`,
 `/unsubscribe` and `/subscriptions` commands stay registered; a `SetReply` for
 `TEXT` replaces the default greeting, so decide whether unknown text should hit
 your handler or the built-in commands first.
+
+A user joins the roster of the bot with `/start` and leaves it with `/stop`. The
+bot records the peer the message came from right before the `/start` handler
+runs: the GhostID of a client the bot has not saved has no peer address, and the
+manifest would have nowhere to go. Only `/start` joins the roster — a client
+keeps every peer it meets because otherwise it has nobody to write to, while a
+bot would collect strangers. Any other message of a user the bot does not know
+gets the greeting that asks for `/start`, delivered straight to the peer of the
+message and without saving the user. `/stop` sends the unsubscribe control and
+the farewell while the address is still known, and then drops the contact with
+the subscriptions and the read cursor of the user.
 
 ### Throttling
 
@@ -184,7 +195,10 @@ b.SendManifest(msg.SenderID())                    // the bot command manifest
 
 ### Greetings
 
-By default the bot replies to any text message with "send /start". Replace it:
+By default the bot replies to any text message with "send /start". The same
+greeting answers every message of a user the bot does not know yet, delivered
+straight to the peer of that message: a stranger is told how to start the bot
+without being saved in the roster. Replace the text:
 
 ```go
 b.SetGreetings("Hello! I am the news bot. Send /help to see what I can do.")
@@ -280,10 +294,17 @@ go run ./cmd/bot    # the example echo bot
 
 ## Continuous integration
 
-CircleCI runs `golangci-lint` and the tests on every push and pull request
-(`.circleci/config.yml`, the jobs `lint` and `test`); the badge at the top of
-this file is the total coverage of the `test` job. A fresh project needs three
-steps.
+CircleCI runs `golangci-lint` and the tests on pushes and pull requests; the
+badge at the top of this file is the total coverage of the `test` job. A fresh
+project needs three steps.
+
+`.circleci/config.yml` is a setup pipeline: it diffs the push against `main`
+with the `path-filtering` orb and continues into
+`.circleci/continue-config.yml` (the jobs `lint` and `test`) only when a changed
+file can affect them — a `*.go` file, a `*.txt` file (the templates are embedded
+with `go:embed`), `go.mod`, `go.sum`, `.golangci.yml` or `.circleci/**`. A
+docs-only push ends at the green setup job, so no credits are spent and the
+coverage badge keeps its value.
 
 **1. The project.** Add the repository in CircleCI and choose the config file of
 the repository; the wizard has nothing else to set up.

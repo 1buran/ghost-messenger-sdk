@@ -37,6 +37,10 @@ import (
 
 const (
 	roomPrefix = "ghost-room-bot-"
+
+	// startCommand is the command that puts a user into the roster of the bot;
+	// /stop takes the user and the data of that user out again.
+	startCommand = "/start"
 )
 
 // logger is the package logger, scoped with the "bot" component.
@@ -56,6 +60,11 @@ type Bot struct {
 	dispatch *core.Dispatcher
 	rt       *routing.RoutingDiscovery
 	kdht     *dht.IpfsDHT
+
+	// p2p is the channel the chat service sends through; the bot also uses it
+	// directly for the answers the roster cannot address (the greeting of a
+	// stranger).
+	p2p node.P2PChannel
 
 	known    *regexp.Regexp
 	handlers *handlers.Handlers
@@ -95,7 +104,8 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	go b.dispatch.Run(ctx)
 	b.bus = sse.NewBus(b.dispatch)
 
-	b.im = chat.NewService(b.id, b.name, node.NewP2PChannel(b.h, privKey), b.roster, time.Minute, b.bus)
+	b.p2p = node.NewP2PChannel(b.h, privKey)
+	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, b.bus)
 
 	// basic commands:
 	handlers := handlers.NewHandlers()
@@ -104,7 +114,7 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	handlers.Set("/unsubscribe", "unsubscribe from topics", "topics", b.Unsubscribe)
 	handlers.Set("/subscriptions", "list of subscriptions", "", b.Subscriptions)
 	handlers.Set("/help", "list of commands", "", b.Help)
-	handlers.Set("/start", "start the bot", "", b.Start)
+	handlers.Set(startCommand, "start the bot", "", b.Start)
 	handlers.Set("/stop", "stop the bot", "", b.Stop)
 
 	// handle message types:
@@ -177,6 +187,10 @@ func (b *Bot) handlersTemplateContext() []map[string]string {
 const throttledNotifyMessage = "You have been throttled!\n" +
 	"Please wait some time before sending again."
 
+// unsubscribedFarewell is the answer to /stop; it goes before the bot forgets
+// the user, otherwise there is no address left to deliver it to.
+const unsubscribedFarewell = "You have been unsubscribed, I will not bother you anymore ;("
+
 func (b *Bot) handleThrottleError(ghostID types.GhostID, err error) {
 	switch {
 	case errors.Is(err, errUserThrottled):
@@ -224,11 +238,28 @@ func (b *Bot) handleStream(s network.Stream) {
 		}
 	}
 
+	matched := ""
 	if msg.GetType() == protocol.GhostMessage_TEXT {
-		if cmd := b.handlers.Get(b.known.FindString(msg.GetText())); cmd != nil {
-			cmd(msg) // command is known, run cmd handler
+		matched = b.known.FindString(msg.GetText())
+		if err := b.joinOnStart(matched, ghostID, peerID); err != nil {
+			logger.Fail("failed to add the user to the roster", "error", err)
 			return
 		}
+	}
+
+	// A user the bot has not saved gets the greeting that asks for /start and
+	// nothing else: the bot answers the users that started it, and a stranger is
+	// not stored (see joinOnStart). The greeting goes straight to the peer of
+	// the stream, because a GhostID the bot has not saved has no address in the
+	// roster.
+	if !b.roster.Saved(ghostID) {
+		b.greet(peerID)
+		return
+	}
+
+	if cmd := b.handlers.Get(matched); cmd != nil {
+		cmd(msg) // command is known, run cmd handler
+		return
 	}
 
 	// handle other type of messages:
@@ -236,6 +267,38 @@ func (b *Bot) handleStream(s network.Stream) {
 	if replyOn != nil {
 		replyOn(msg)
 	}
+}
+
+// greet sends the greeting of the bot (SetGreetings replaces it) to the peer of
+// an incoming message: the bot has no address of that peer in the roster and
+// does not keep one, so the answer is delivered to the peer of the stream the
+// message came in on. This is how a stranger learns about /start.
+func (b *Bot) greet(peerID peer.ID) {
+	msg := protocol.NewTextMessage(b.id, protocol.GhostMessage_TEXT, b.hello)
+	logger.Debug("greeting the user", "peer", peerID)
+
+	// the timeout matches the one the chat service sends with
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	if err := b.p2p.Send(ctx, msg, types.PeerID(peerID.String())); err != nil {
+		logger.Fail("failed to send greetings", "peer", peerID, "error", err)
+	}
+}
+
+// joinOnStart records the sender of a /start message in the roster: the bot
+// answers the users it has saved, and the GhostID of a peer the bot does not
+// know has no peer address at all, so without the record /start has nowhere to
+// send the manifest. Only /start joins the roster — a client stores every peer
+// it meets because otherwise it has nobody to write to, while a bot would
+// collect strangers — and /stop drops the contact with the rest of its data
+// again. The address comes from the stream: the peer ID a message claims to
+// come from is not trustworthy.
+func (b *Bot) joinOnStart(command string, ghostID types.GhostID, peerID peer.ID) error {
+	if command != startCommand || b.roster.Saved(ghostID) {
+		return nil
+	}
+	return b.roster.Add(types.PeerID(peerID.String()), false)
 }
 
 // Database returns the underlying BadgerDB storage.
@@ -277,12 +340,6 @@ func (b *Bot) OnAck(msg *protocol.GhostMessage) {
 	// Ack on subscribe: // todo: change this to /start
 	if user, err := b.subs.SubscribeConfirmation(msg.GetText()); err == nil {
 		_, _ = b.im.SendText("You have been subscribed, I'll inform you about news!", user)
-		return
-	}
-
-	// Ack on unsubscribe: // todo: change this to /stop
-	if user, err := b.subs.UnsubscribeConfirmation(msg.GetText()); err == nil {
-		_, _ = b.im.SendText("You have been unsubscribed, I will not bother you anymore ;(", user)
 		return
 	}
 

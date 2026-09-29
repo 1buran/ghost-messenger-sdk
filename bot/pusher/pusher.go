@@ -50,6 +50,13 @@ func (s *Service) UpdateLastRead(user types.GhostID, pos string) error {
 	return dbutil.Save(s.repo.Database(), readPrefix+string(user), []byte(pos))
 }
 
+// DeleteLastRead drops the read cursor of the user: the bot calls it when the
+// user leaves with /stop, so a subscription of a later visit does not resume
+// the cursor of the previous one.
+func (s *Service) DeleteLastRead(user types.GhostID) error {
+	return dbutil.Delete(s.repo.Database(), readPrefix+string(user))
+}
+
 func (s *Service) AckProcessing(ackMessage string) {
 	if err := s.repo.Database().Update(func(txn *badger.Txn) error {
 		key := []byte(pushPrefix + ackMessage)
