@@ -57,6 +57,48 @@ func (s *Service) DeleteLastRead(user types.GhostID) error {
 	return dbutil.Delete(s.repo.Database(), readPrefix+string(user))
 }
 
+// DeletePushes drops the pushes of the user that are still waiting for an ack:
+// the bot calls it when the user leaves with /stop, so an ack that arrives
+// later does not restore the read cursor of a user the bot has forgotten.
+func (s *Service) DeletePushes(user types.GhostID) error {
+	suffix := []byte(":" + user)
+
+	var keys [][]byte
+	err := s.repo.Database().View(func(txn *badger.Txn) error {
+		prefix := []byte(pushPrefix)
+		it := txn.NewIterator(badger.DefaultIteratorOptions)
+		defer it.Close()
+
+		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
+			item := it.Item()
+			val, err := item.ValueCopy(nil)
+			if err != nil {
+				return err
+			}
+			if bytes.HasSuffix(val, suffix) {
+				keys = append(keys, item.KeyCopy(nil)) // note: the key is reused by the iterator
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(keys) == 0 {
+		return nil
+	}
+
+	return s.repo.Database().Update(func(txn *badger.Txn) error {
+		for _, key := range keys {
+			if err := txn.Delete(key); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (s *Service) AckProcessing(ackMessage string) {
 	if err := s.repo.Database().Update(func(txn *badger.Txn) error {
 		key := []byte(pushPrefix + ackMessage)

@@ -125,6 +125,44 @@ func (c *testClient) waitFor(t *testing.T, typ protocol.GhostMessage_Type) *prot
 	}
 }
 
+// collect reads the answers of the bot for the given duration.
+func (c *testClient) collect(t *testing.T, d time.Duration) []*protocol.GhostMessage {
+	t.Helper()
+
+	var msgs []*protocol.GhostMessage
+	deadline := time.After(d)
+	for {
+		select {
+		case msg := <-c.received:
+			msgs = append(msgs, msg)
+		case err := <-c.errs:
+			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
+		case <-deadline:
+			return msgs
+		}
+	}
+}
+
+// waitForText reads the answers of the bot until a text message with the exact
+// text arrives.
+func (c *testClient) waitForText(t *testing.T, text string) *protocol.GhostMessage {
+	t.Helper()
+
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case msg := <-c.received:
+			if msg.GetType() == protocol.GhostMessage_TEXT && msg.GetText() == text {
+				return msg
+			}
+		case err := <-c.errs:
+			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
+		case <-timeout:
+			t.Fatalf("❌ the bot did not send %q", text)
+		}
+	}
+}
+
 // rosterIDs returns the contacts of the bot, for assertions.
 func rosterIDs(b *Bot) []types.GhostID {
 	var ids []types.GhostID
@@ -202,7 +240,10 @@ func TestTextOfAStrangerIsGreetedAndNotSaved(t *testing.T) {
 }
 
 // TestStopForgetsTheUser covers the other end: /stop takes the contact of the
-// user and the rest of the data about the user with it.
+// user, the subscriptions, the read cursor and the pushes that were still
+// waiting for an ack. The client is told to leave the room and forget the bot
+// before the bot forgets the user: the unsubscribe control is what makes the
+// client drop the bot spec from its own memory.
 func TestStopForgetsTheUser(t *testing.T) {
 	b := newTestBot(t, "Echo")
 	c := newTestClient(t)
@@ -217,10 +258,30 @@ func TestStopForgetsTheUser(t *testing.T) {
 	if err := b.pusher.UpdateLastRead(c.id, "event-1"); err != nil {
 		t.Fatalf("❌ failed to move the read cursor: %v", err)
 	}
+	// a push is on its way to the client and waits for its ack
+	const pushID = "push-1"
+	if err := b.pusher.TrackPush(pushID, "event-2", c.id); err != nil {
+		t.Fatalf("❌ failed to track the push: %v", err)
+	}
 
 	c.sendText(t, b, "/stop")
 
-	waitUntil(t, "forget the user", func() bool { return !b.roster.Saved(c.id) })
+	unsub := c.waitFor(t, protocol.GhostMessage_UNSUBSCRIBE)
+	if got := unsub.GetText(); !domain.IsRoomName(got) {
+		t.Fatalf("❌ the unsubscribe names %q, the client ignores it: not a room name", got)
+	}
+	if got := unsub.GetText(); got != b.room {
+		t.Fatalf("❌ the unsubscribe names the room %q, want %q", got, b.room)
+	}
+	c.waitForText(t, unsubscribedFarewell)
+
+	// the cursor is dropped last, so its absence means the whole cleanup of
+	// /stop is done: the roster, the subscriptions, the pushes, the cursor
+	waitUntil(t, "forget the user", func() bool {
+		topics, _ := b.subs.Subscriptions(c.id)
+		cursor, _ := b.pusher.LastRead(c.id)
+		return !b.roster.Saved(c.id) && len(topics) == 0 && cursor == nil
+	})
 
 	if ids := rosterIDs(b); len(ids) != 0 {
 		t.Fatalf("❌ the roster is %q, want it empty", ids)
@@ -232,10 +293,58 @@ func TestStopForgetsTheUser(t *testing.T) {
 		t.Fatalf("❌ the read cursor is %q (err %v), want none", cursor, err)
 	}
 
+	// the ack of the push that was in flight must not bring the user back
+	b.pusher.AckProcessing(pushID)
+	if cursor, err := b.pusher.LastRead(c.id); err != nil || cursor != nil {
+		t.Fatalf("❌ the ack restored the read cursor %q (err %v), want none", cursor, err)
+	}
+
 	// the user may come back: /start records the contact and the address again
 	c.sendText(t, b, "/start")
 	c.waitFor(t, protocol.GhostMessage_SPEC)
 	if !b.roster.Saved(c.id) {
 		t.Fatalf("❌ the bot did not record the returning user %q", c.id)
+	}
+}
+
+// TestThrottleLimitsAStranger covers the throttle of both directions: the bot
+// answers a stranger with the greeting at most once per delay, and the notice
+// about the throttle goes to the stranger as well, at most once a minute. The
+// notice has no address in the roster either, so it travels the same path as
+// the greeting.
+func TestThrottleLimitsAStranger(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	if _, err := b.WithThrottle(10, time.Minute); err != nil {
+		t.Fatalf("❌ failed to enable the throttle: %v", err)
+	}
+
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	for range 3 {
+		c.sendText(t, b, "hello")
+	}
+
+	greetings, notices := 0, 0
+	for _, msg := range c.collect(t, time.Second) {
+		switch text := msg.GetText(); text {
+		case b.hello:
+			greetings++
+		case throttledNotifyMessage:
+			notices++
+		default:
+			t.Fatalf("❌ the bot answered %q (%s), want the greeting or the notice",
+				msg.GetText(), msg.GetType())
+		}
+	}
+
+	if greetings != 1 {
+		t.Fatalf("❌ the bot greeted %d times, want 1: the delay accepts one message", greetings)
+	}
+	if notices != 1 {
+		t.Fatalf("❌ the bot told about the throttle %d times, want 1: the notice is once a minute", notices)
+	}
+	if ids := rosterIDs(b); len(ids) != 0 {
+		t.Fatalf("❌ the roster is %q, want it empty: the bot must not keep strangers", ids)
 	}
 }

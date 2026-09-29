@@ -191,15 +191,13 @@ const throttledNotifyMessage = "You have been throttled!\n" +
 // the user, otherwise there is no address left to deliver it to.
 const unsubscribedFarewell = "You have been unsubscribed, I will not bother you anymore ;("
 
-func (b *Bot) handleThrottleError(ghostID types.GhostID, err error) {
+func (b *Bot) handleThrottleError(ghostID types.GhostID, peerID peer.ID, err error) {
 	switch {
 	case errors.Is(err, errUserThrottled):
 		// tell the user about throttling at most once per minute, not on every
 		// refused message.
 		if b.notifier.Allowed(ghostID) {
-			if _, err := b.im.SendText(throttledNotifyMessage, ghostID); err != nil {
-				logger.Fail("failed to send throttled user notify", "error", err)
-			}
+			b.answer(ghostID, peerID, throttledNotifyMessage)
 		}
 	case errors.Is(err, errMaxUsers):
 		// b.throttle is not nil here: this handler runs only from the
@@ -233,7 +231,7 @@ func (b *Bot) handleStream(s network.Stream) {
 	ghostID := msg.SenderID()
 	if b.throttle != nil {
 		if err := b.throttle.Allow(ghostID); err != nil {
-			b.handleThrottleError(ghostID, err)
+			b.handleThrottleError(ghostID, peerID, err)
 			return
 		}
 	}
@@ -249,11 +247,9 @@ func (b *Bot) handleStream(s network.Stream) {
 
 	// A user the bot has not saved gets the greeting that asks for /start and
 	// nothing else: the bot answers the users that started it, and a stranger is
-	// not stored (see joinOnStart). The greeting goes straight to the peer of
-	// the stream, because a GhostID the bot has not saved has no address in the
-	// roster.
+	// not stored (see joinOnStart).
 	if !b.roster.Saved(ghostID) {
-		b.greet(peerID)
+		b.answer(ghostID, peerID, b.hello)
 		return
 	}
 
@@ -269,20 +265,35 @@ func (b *Bot) handleStream(s network.Stream) {
 	}
 }
 
-// greet sends the greeting of the bot (SetGreetings replaces it) to the peer of
-// an incoming message: the bot has no address of that peer in the roster and
-// does not keep one, so the answer is delivered to the peer of the stream the
-// message came in on. This is how a stranger learns about /start.
-func (b *Bot) greet(peerID peer.ID) {
-	msg := protocol.NewTextMessage(b.id, protocol.GhostMessage_TEXT, b.hello)
-	logger.Debug("greeting the user", "peer", peerID)
+// answer sends a text message to the user a stream message came from: through
+// the chat service when the roster knows the user, and straight to the peer of
+// the stream otherwise. A stranger is never saved (see joinOnStart), so the
+// roster has no address for them and the chat service has nothing to send to —
+// the greeting and the throttle notice of a stranger go over this path.
+func (b *Bot) answer(ghostID types.GhostID, peerID peer.ID, text string) {
+	if b.roster.Saved(ghostID) {
+		if _, err := b.im.SendText(text, ghostID); err != nil {
+			logger.Fail("failed to answer the user", "error", err)
+		}
+		return
+	}
+
+	b.sendToPeer(peerID, text)
+}
+
+// sendToPeer writes a text message to the peer the message came in from: the
+// address is the authenticated peer of the stream, not the id the message
+// claims to come from.
+func (b *Bot) sendToPeer(peerID peer.ID, text string) {
+	msg := protocol.NewTextMessage(b.id, protocol.GhostMessage_TEXT, text)
+	logger.Debug("answering the peer", "peer", peerID)
 
 	// the timeout matches the one the chat service sends with
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
 	if err := b.p2p.Send(ctx, msg, types.PeerID(peerID.String())); err != nil {
-		logger.Fail("failed to send greetings", "peer", peerID, "error", err)
+		logger.Fail("failed to send the message", "peer", peerID, "error", err)
 	}
 }
 

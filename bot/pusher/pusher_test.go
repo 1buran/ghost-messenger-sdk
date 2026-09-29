@@ -87,3 +87,49 @@ func TestServiceAckProcessingUnknownMessageIsNoop(t *testing.T) {
 		t.Fatalf("❌ LastRead = %q, %v, want nil, nil", got, err)
 	}
 }
+
+func TestServiceDeleteLastRead(t *testing.T) {
+	t.Parallel()
+
+	svc := NewService(testRepo{db: newTestDB(t)})
+
+	if err := svc.UpdateLastRead("ghost-1", "cursor-1"); err != nil {
+		t.Fatal("❌", err)
+	}
+	if err := svc.DeleteLastRead("ghost-1"); err != nil {
+		t.Fatal("❌", err)
+	}
+
+	if got, err := svc.LastRead("ghost-1"); err != nil || got != nil {
+		t.Fatalf("❌ LastRead after DeleteLastRead = %q, %v, want nil, nil", got, err)
+	}
+}
+
+func TestServiceDeletePushesDropsOnlyThePushesOfTheUser(t *testing.T) {
+	t.Parallel()
+
+	svc := NewService(testRepo{db: newTestDB(t)})
+
+	if err := svc.TrackPush("push-1", "event-1", "ghost-1"); err != nil {
+		t.Fatal("❌", err)
+	}
+	if err := svc.TrackPush("push-2", "event-2", "ghost-2"); err != nil {
+		t.Fatal("❌", err)
+	}
+
+	if err := svc.DeletePushes("ghost-1"); err != nil {
+		t.Fatal("❌", err)
+	}
+
+	// the ack of the dropped push must not move the cursor of the user, while
+	// the push of the other user is still tracked
+	svc.AckProcessing("push-1")
+	if got, err := svc.LastRead("ghost-1"); err != nil || got != nil {
+		t.Fatalf("❌ LastRead of the dropped user = %q, %v, want nil, nil", got, err)
+	}
+
+	svc.AckProcessing("push-2")
+	if got, err := svc.LastRead("ghost-2"); err != nil || !bytes.Equal(got, []byte("event-2")) {
+		t.Fatalf("❌ LastRead of the other user = %q, %v, want event-2", got, err)
+	}
+}

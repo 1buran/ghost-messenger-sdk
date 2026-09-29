@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pusher.Service.DeleteLastRead(user)` drops the read cursor of a user; the bot
   calls it on `/stop`, so a later subscription of the same user does not resume
   the cursor of the previous visit.
+- `pusher.Service.DeletePushes(user)` drops the pushes of a user that are still
+  waiting for an ack; the bot calls it on `/stop`, so an ack that arrives later
+  does not restore the read cursor of a user the bot has forgotten.
 
 ### Removed
 
@@ -38,9 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrives, and there only: any other message from an unknown user gets the
   greeting that asks for `/start`, delivered straight to the peer of the message,
   so a bot does not collect the strangers that write to it (a client keeps them
-  all — otherwise it has nobody to write to). `/stop` sends the unsubscribe
-  control and the farewell while the address is still known, and then drops the
-  contact, the subscriptions and the read cursor of the user.
+  all — otherwise it has nobody to write to). The notice about a refused message
+  goes the same direct way, so a stranger that is throttled learns about it too.
+  `/stop` sends the unsubscribe control and the farewell while the address is
+  still known, and then drops the contact, the subscriptions, the pushes that
+  were waiting for an ack and the read cursor of the user.
 
 ## [v0.3.0] - 2026-09-29
 

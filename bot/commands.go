@@ -67,6 +67,11 @@ func (b *Bot) Stop(msg *protocol.GhostMessage) {
 	if err := b.subs.DeleteAllSubscriptions(user); err != nil {
 		logger.Fail("failed to delete all subscriptions", "user", user, "error", err)
 	}
+	if err := b.pusher.DeletePushes(user); err != nil {
+		logger.Fail("failed to delete the pending pushes", "user", user, "error", err)
+	}
+	// the read cursor goes last, so that it is the marker of "nothing about the
+	// user is left" for anyone watching the storage
 	if err := b.pusher.DeleteLastRead(user); err != nil {
 		logger.Fail("failed to delete the read cursor", "user", user, "error", err)
 	}
