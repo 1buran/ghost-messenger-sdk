@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   user is told about it at most once per minute. Without the option the bot does
   not limit the incoming messages at all.
 
+### Fixed
+
+- The `/html` command of the example bot passes the markup and the recipient to
+  `SendHTML` in the right order: it used to send the sender ID as the HTML and
+  the markup as the recipient. The example reports its start-up failures through
+  `sdk.NewLogger` instead of the standard `log` package, and embeds the bot by
+  pointer rather than copying it.
+
 ## [v0.2.0] - 2026-09-28
 
 ### Added

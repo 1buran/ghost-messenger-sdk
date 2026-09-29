@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -14,7 +14,7 @@ import (
 )
 
 type EchoBot struct {
-	bot.Bot
+	*bot.Bot
 }
 
 func (e *EchoBot) Echo(msg *bot.GhostMessage) {
@@ -27,12 +27,7 @@ func (e *EchoBot) Pong(msg *bot.GhostMessage) {
 }
 
 func (e *EchoBot) TestHtml(msg *bot.GhostMessage) {
-	// todo: SendHTML args are swapped: the first arg is the HTML content and
-	// the second is the recipient GhostID; here msg.GetSenderId() is sent as
-	// the HTML text and the HTML literal is used as the peer ID. Should be
-	// e.SendHTML(`<div ...>`, msg.SenderID()).
-	_, _ = e.SendHTML(msg.GetSenderId(),
-		`<div class="flex flex-col gap-2 border-l border-ghost-rust/50 pl-3 my-2">
+	_, _ = e.SendHTML(`<div class="flex flex-col gap-2 border-l border-ghost-rust/50 pl-3 my-2">
   <div class="flex items-center gap-2 text-ghost-rust font-bold">
     <i data-lucide="terminal" class="w-4 h-4"></i>
     <span>GHOST_SDK_VER_1.0</span>
@@ -45,27 +40,32 @@ func (e *EchoBot) TestHtml(msg *bot.GhostMessage) {
     <button class="text-[0.6rem] border border-ghost-rust/40 px-2 py-0.5 hover:bg-ghost-rust/20 transition-all">/SYNC</button>
     <button class="text-[0.6rem] border border-ghost-rust/40 px-2 py-0.5 hover:bg-ghost-rust/20 transition-all">/LOGS</button>
   </div>
-</div>`)
+</div>`, msg.SenderID())
 }
 
-func NewEchoBot(ctx context.Context) *EchoBot {
+// logger reports the start-up failures of the example bot.
+var logger = sdk.NewLogger("bot")
+
+func NewEchoBot(ctx context.Context) (*EchoBot, error) {
 	home, _ := os.UserHomeDir()
 	storagePath := filepath.Join(home, ".ghost-echo-bot")
 
 	b, err := bot.NewBot(ctx, "Echo", storagePath)
 	if err != nil {
-		log.Fatalf("failed to create bot: %v", err)
+		return nil, fmt.Errorf("failed to create bot: %w", err)
 	}
 
-	if b, err = b.WithThrottle(2, time.Second); err != nil {
-		log.Fatalf("failed to enable throttle: %v", err)
+	// accept a message per second per user at most and track a hundred users at
+	// once; without the option the bot throttles nothing.
+	if b, err = b.WithThrottle(100, time.Second); err != nil {
+		return nil, fmt.Errorf("failed to enable the throttle: %w", err)
 	}
 
-	echo := &EchoBot{*b}
+	echo := &EchoBot{b}
 	echo.SetCommand("/ping", "ping bot", "", echo.Pong)
 	echo.SetCommand("/html", "test html message", "", echo.TestHtml)
 	echo.SetReply(bot.GhostMessageText, echo.Echo)
-	return echo
+	return echo, nil
 }
 
 // setupLogger sets the log level for the bot. GHOST_LOG_LEVEL controls it
@@ -78,9 +78,22 @@ func setupLogger() {
 func main() {
 	setupLogger()
 
+	if err := run(); err != nil {
+		logger.Fail("failed to start the bot", "error", err)
+		os.Exit(1)
+	}
+}
+
+// run creates the bot and serves it until the context is cancelled.
+func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	echo := NewEchoBot(ctx)
+	echo, err := NewEchoBot(ctx)
+	if err != nil {
+		return err
+	}
+
 	echo.RunForever(ctx)
+	return nil
 }
