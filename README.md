@@ -278,6 +278,63 @@ golangci-lint run --fix
 go run ./cmd/bot    # the example echo bot
 ```
 
+## Continuous integration
+
+CircleCI runs `golangci-lint` and the tests on every push and pull request
+(`.circleci/config.yml`, the jobs `lint` and `test`); the badge at the top of
+this file is the total coverage of the `test` job. A fresh project needs three
+steps.
+
+**1. The project.** Add the repository in CircleCI and choose the config file of
+the repository; the wizard has nothing else to set up.
+
+**2. A key that reads the private core.** The checkout key CircleCI creates for
+this project is a deploy key of `ghost-messenger-sdk` only, and a deploy key
+cannot see another repository, so the jobs need one more SSH key that reaches
+`github.com/1buran/ghost-messenger`:
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/ghost-core-ci -N '' -C 'circleci ghost-messenger-sdk'
+```
+
+Put `~/.ssh/ghost-core-ci.pub` into the deploy keys of the core
+(`ghost-messenger` → Settings → Deploy keys, without write access), and the
+private key into the project: Project Settings → SSH Keys → Add SSH Key,
+hostname `github.com`. Your own GitHub key works as well, but only with the
+GitHub OAuth app: with the GitHub App integration CircleCI offers additional and
+deploy keys only. The `prepare` command of the config adds every key of the
+project to the agent, rewrites GitHub to SSH and runs `git ls-remote` against
+the core, so a missing key fails there and not inside `go mod download`.
+
+**3. The badge.** Coverage lives in a secret gist rather than in a coverage
+service: both repositories are private and the services that render such badges
+need a public one. Create a GitHub token with the `gist` scope only, keep a
+secret gist with a `coverage.json`, and add two variables in Project Settings →
+Environment Variables:
+
+- `GH_TOKEN` — the token (the core project can reuse the same one);
+- `GIST_ID` — the id of the gist; it is not a secret, the badge URL names it.
+
+The `test` job prints the total coverage, stores the HTML report as an artifact
+and, on `main`, patches the gist; shields.io serves the badge from that JSON —
+`brightgreen` from 80 %, `yellow` from 60 %, `red` below. Without the two
+variables the step logs that it skips, and nothing else changes.
+
+The status badge of the pipeline itself is optional and needs the
+`circle-token` of the project in its URL (the embed code is in the project
+settings): the status of a private repository is not public, so the same badge
+without the token renders as a broken image.
+
+Two things there look like a broken configuration and are not:
+
+- `go mod download` names `https://github.com/...` in the log although the
+  config rewrites GitHub to SSH. Go prints the URL it handed to git, and git
+  applies the rewrite itself: the transport shows in the errors, not in the
+  command line.
+- `ERROR: Repository not found.` for the core means the key in the agent cannot
+  read it — GitHub answers that way both for a repository that does not exist
+  and for one the key is not authorized for.
+
 ## Tasks
 
 These are tasks of [xc](https://github.com/joerdav/xc) runner. Release through
