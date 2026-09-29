@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	sdk "github.com/1buran/ghost-messenger-sdk"
 	"github.com/1buran/ghost-messenger-sdk/bot"
@@ -50,9 +52,16 @@ func NewEchoBot(ctx context.Context) *EchoBot {
 	home, _ := os.UserHomeDir()
 	storagePath := filepath.Join(home, ".ghost-echo-bot")
 
-	echo := &EchoBot{
-		Bot: *bot.NewBot(ctx, "Echo", storagePath),
+	b, err := bot.NewBot(ctx, "Echo", storagePath)
+	if err != nil {
+		log.Fatalf("failed to create bot: %v", err)
 	}
+
+	if b, err = b.WithThrottle(2, time.Second); err != nil {
+		log.Fatalf("failed to enable throttle: %v", err)
+	}
+
+	echo := &EchoBot{*b}
 	echo.SetCommand("/ping", "ping bot", "", echo.Pong)
 	echo.SetCommand("/html", "test html message", "", echo.TestHtml)
 	echo.SetReply(bot.GhostMessageText, echo.Echo)

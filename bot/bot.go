@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -67,16 +68,26 @@ type Bot struct {
 	subs   *subscriptions.Service
 
 	hello string
+
+	throttle *throttler // throttle incoming messages
+	notifier *throttler // throttle outgoing messages
+
+	// stop is closed when the context passed to NewBot is done; the throttlers
+	// stop their background goroutines on it.
+	stop <-chan struct{}
+
+	// todo: admins of bots have special privileges (broadcast to all users,
+	// incident notifications); keep the field disabled until that feature is
+	// designed.
+	// admins []types.GhostID
 }
 
-func NewBot(ctx context.Context, name, storagePath string) *Bot {
-	b := &Bot{name: name, room: roomPrefix + name}
+func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
+	b = &Bot{name: name, room: roomPrefix + name, stop: ctx.Done()}
 
-	var err error
 	var privKey crypto.PrivKey
 	if b.id, privKey, b.h, b.roster, b.store, err = sdk.Init(ctx, storagePath); err != nil {
-		// todo: don't panic in an SDK constructor; return (*Bot, error) instead.
-		panic(err)
+		return nil, err
 	}
 
 	b.dispatch = core.NewDispatcher()
@@ -111,7 +122,8 @@ func NewBot(ctx context.Context, name, storagePath string) *Bot {
 	// default hello message
 	b.hello = fmt.Sprintf(
 		"Hello! I am %s bot. To start using me please send me the /start command.", b.name)
-	return b
+
+	return b, nil
 }
 
 // SetGreetings register a text message with bot repolys on any incoming text message.
@@ -162,6 +174,37 @@ func (b *Bot) handlersTemplateContext() []map[string]string {
 	return info
 }
 
+const throttledNotifyMessage = "You have been throttled!\n" +
+	"Please wait some time before sending again."
+
+func (b *Bot) handleThrottleError(ghostID types.GhostID, err error) {
+	switch {
+	case errors.Is(err, errUserThrottled):
+		// tell the user about throttling at most once per minute, not on every
+		// refused message.
+		if b.notifier.Allowed(ghostID) {
+			if _, err := b.im.SendText(throttledNotifyMessage, ghostID); err != nil {
+				logger.Fail("failed to send throttled user notify", "error", err)
+			}
+		}
+	case errors.Is(err, errMaxUsers):
+		// b.throttle is not nil here: this handler runs only from the
+		// throttled branch of handleStream.
+		logger.Warn(err.Error(), "limit", b.throttle.maxUsers)
+		// todo: notify the admins when the throttle map is full; the admin
+		// privileges (broadcast to all users, incident notifications) are a
+		// feature for the future, so the sending stays disabled for now.
+		// msg := fmt.Sprintf("%v, limit: %d", err, b.throttle.maxUsers)
+		// for _, admin := range b.admins {
+		// 	if _, err := b.im.SendText(msg, admin); err != nil {
+		// 		logger.Fail("failed to send message to admin", "error", err, "admin", admin)
+		// 	}
+		// }
+	default:
+		logger.Fail("unexpected throttle error", "error", err)
+	}
+}
+
 func (b *Bot) handleStream(s network.Stream) {
 	defer func() { _ = s.Close() }()
 
@@ -170,6 +213,15 @@ func (b *Bot) handleStream(s network.Stream) {
 	if err != nil {
 		logger.Fail("failed to read message from stream", "error", err)
 		return
+	}
+
+	// check when we know that the message is not malformed
+	ghostID := msg.SenderID()
+	if b.throttle != nil {
+		if err := b.throttle.Allow(ghostID); err != nil {
+			b.handleThrottleError(ghostID, err)
+			return
+		}
 	}
 
 	if msg.GetType() == protocol.GhostMessage_TEXT {
@@ -247,6 +299,33 @@ func (b *Bot) WithConnectSubscribers() *Bot {
 	b.connectSubscribers = true
 	return b
 }
+
+// WithThrottle limits the incoming messages: after an allowed message the user
+// must wait delay before the bot accepts the next one, and maxUsers caps how
+// many users are tracked at the same time. A user that stopped is forgotten
+// after 10*delay. Without this option the bot does not limit incoming messages
+// at all. Call it before RunForever.
+func (b *Bot) WithThrottle(maxUsers int, delay time.Duration) (_ *Bot, err error) {
+	if b.throttle, err = newThrottler(b.stop, maxUsers, delay); err != nil {
+		return b, err
+	}
+
+	// the notifier keeps the "you are throttled" reply to one per minute, so a
+	// spammer does not turn the notify into a second flood.
+	if b.notifier, err = newThrottler(b.stop, maxUsers, time.Minute); err != nil {
+		return b, err
+	}
+	return b, nil
+}
+
+// todo: WithAdmins registers the contacts that receive the incident
+// notifications and may use the bot privileges (for example, broadcast a
+// message to all the users); keep it disabled until that feature is designed.
+//
+// func (b *Bot) WithAdmins(admins ...types.GhostID) *Bot {
+// 	b.admins = append(b.admins, admins...)
+// 	return b
+// }
 
 func (b *Bot) StartNews() {
 	logger.Success("starting news")

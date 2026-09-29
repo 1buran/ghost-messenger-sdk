@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Backward Incompatible Changes
+
+- `bot.NewBot` returns `(*Bot, error)` instead of `*Bot`: a bot no longer starts
+  from a half-initialized SDK, and the caller handles the failure (the
+  constructor used to panic). The example bot shows the new call.
+
+### Added
+
+- `bot.WithThrottle(maxUsers, delay)` limits the incoming messages: after an
+  allowed message the same user waits `delay` before the bot accepts the next
+  one, and `maxUsers` caps how many users are tracked at once. The records of
+  the users that stopped are dropped after ten delays, so the cap is about the
+  users seen recently rather than about the lifetime of the process. A throttled
+  user is told about it at most once per minute. Without the option the bot does
+  not limit the incoming messages at all.
+
 ## [v0.2.0] - 2026-09-28
 
 ### Added
