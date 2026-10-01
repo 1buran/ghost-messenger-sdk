@@ -117,8 +117,8 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	handlers.Set(startCommand, "start the bot", "", b.Start)
 	handlers.Set("/stop", "stop the bot", "", b.Stop)
 
-	// handle message types:
-	handlers.SetReplyOn(protocol.GhostMessage_TEXT, b.OnTextMessage)
+	// handle message types: only the ack is built in, the content messages are
+	// acknowledged and a text handler is registered by the bot itself (SetReply).
 	handlers.SetReplyOn(protocol.GhostMessage_ACK, b.OnAck)
 
 	b.handlers = handlers
@@ -136,15 +136,11 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	return b, nil
 }
 
-// SetGreetings register a text message with bot repolys on any incoming text message.
+// SetGreetings replaces the message the bot sends to a user it does not know:
+// the greeting asks the user to start the bot with /start. A user the bot has
+// already saved in the roster gets an acknowledgement instead of the greeting.
 func (b *Bot) SetGreetings(hello string) {
 	b.hello = Policy.Sanitize(hello)
-}
-
-// Greetings sends the greetings to user.
-func (b *Bot) Greetings(msg *protocol.GhostMessage) (string, error) {
-	user := msg.SenderID()
-	return b.im.SendText(b.hello, user)
 }
 
 // SetCommand registers a bot command handler.
@@ -154,15 +150,10 @@ func (b *Bot) SetCommand(cmd, desc, arg string, action handlers.Action) {
 }
 
 // SetReply registers the handler of a message type, so a bot can answer
-// messages the commands did not produce.
+// messages the commands did not produce. A content message (text, HTML, image)
+// is acknowledged after its handler, so the sender sees the delivery.
 func (b *Bot) SetReply(typ GhostMessageType, action handlers.Action) {
 	b.handlers.SetReplyOn(typ, action)
-}
-
-func (b *Bot) OnTextMessage(msg *protocol.GhostMessage) {
-	if _, err := b.Greetings(msg); err != nil {
-		logger.Fail("failed to send greetings", "error", err)
-	}
 }
 
 func (b *Bot) listenSSEBus() {
@@ -255,13 +246,43 @@ func (b *Bot) handleStream(s network.Stream) {
 
 	if cmd := b.handlers.Get(matched); cmd != nil {
 		cmd(msg) // command is known, run cmd handler
+		b.acknowledge(msg, ghostID)
 		return
 	}
 
-	// handle other type of messages:
-	replyOn := b.handlers.GetReplyFor(msg.GetType())
-	if replyOn != nil {
+	// Handle the other types of messages: the handler a bot registered with
+	// SetReply runs first, the type without one is not an error.
+	if replyOn := b.handlers.GetReplyFor(msg.GetType()); replyOn != nil {
 		replyOn(msg)
+	}
+
+	// Acknowledge the content message of a saved user, so the sender sees that
+	// the message was delivered. The service messages drive the UI of the sender
+	// and need no delivery confirmation.
+	if acknowledgedType(msg.GetType()) {
+		b.acknowledge(msg, ghostID)
+	}
+}
+
+// acknowledge confirms the delivery of a message of a saved user. A failure is
+// logged: the message itself is already handled.
+func (b *Bot) acknowledge(msg *protocol.GhostMessage, ghostID types.GhostID) {
+	if err := b.SendAck(msg.GetId(), ghostID); err != nil {
+		logger.Fail("failed to acknowledge the message", "error", err)
+	}
+}
+
+// acknowledgedType reports whether a message of this type gets an
+// acknowledgement from the bot: the text, the HTML and the image messages carry
+// the content of the sender and confirm its delivery. The service messages
+// (ack, meet, subscribe, unsubscribe and spec) make the sender's UI react
+// instead. A command is text, so it is acknowledged as well, after its reply.
+func acknowledgedType(typ protocol.GhostMessage_Type) bool {
+	switch typ {
+	case protocol.GhostMessage_TEXT, protocol.GhostMessage_HTML, protocol.GhostMessage_IMAGE:
+		return true
+	default:
+		return false
 	}
 }
 

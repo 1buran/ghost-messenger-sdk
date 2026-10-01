@@ -17,8 +17,8 @@ type EchoBot struct {
 	*bot.Bot
 }
 
+// Echo sends the same text back; the bot acknowledges the incoming message.
 func (e *EchoBot) Echo(msg *bot.GhostMessage) {
-	_ = e.SendAck(msg.GetId(), msg.SenderID())
 	_, _ = e.SendMessage(msg.GetText(), msg.SenderID())
 }
 

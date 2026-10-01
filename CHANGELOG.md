@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Backward Incompatible Changes
+
+- The bot no longer answers a text message with the greeting. The greeting
+  answers a user the bot has not saved in the roster only, and a message of a
+  user the bot has saved gets an acknowledgement instead; a bot that replied to
+  text registers its own handler with `SetReply(bot.GhostMessageText, ...)`.
+
+### Changed
+
+- A text, HTML or image message of a user the bot has saved in the roster is
+  answered with an ACK, so the sender sees that the message was delivered. A
+  handler registered for the message type runs before the ACK; without a handler
+  the bot just acknowledges the message. A recognized command is text too, so it
+  is acknowledged after its reply. The service messages (`ack`, `meet`,
+  `subscribe`, `unsubscribe`, `spec`) drive the UI of the sender and get no ACK.
+
+### Removed
+
+- `bot.Bot.Greetings` and `bot.Bot.OnTextMessage`: the greeting is not a reply
+  to a text message anymore, and the bot sends it to a stranger itself.
+  `SetGreetings` still replaces the text of that greeting.
+
 ## [v0.3.1] - 2026-09-30
 
 ### Added
