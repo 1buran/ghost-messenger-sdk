@@ -385,9 +385,11 @@ them, never by hand.
 Inputs: VERSION
 
 Tag the release commit of `main` and publish it, after the `[Unreleased]`
-entries have moved under the new version. The task is re-runnable: a tag or a
-release that is already there is kept, so a run interrupted halfway is finished
-by running it again.
+entries have moved under the new version. The release body is the `CHANGELOG.md`
+section of the version — what changed since the previous release — plus the
+compare link to that release, so the page shows the changes. The task is
+re-runnable: a tag or a release that is already there is kept, so a run
+interrupted halfway is finished by running it again.
 
 ```
 TAG="v${VERSION}"
@@ -401,8 +403,23 @@ else
     git tag "$TAG"
 fi
 git push origin main "$TAG"
+# the body of the release: the CHANGELOG section of this version, then the
+# compare link to the previous release
+NOTES=$(mktemp)
+awk -v tag="[$TAG]" '
+    index($0, "## " tag) == 1 {inside=1; next}
+    inside && index($0, "## [") == 1 {exit}
+    inside && !started && $0 == "" {next}
+    inside {started=1; print}
+' CHANGELOG.md > "$NOTES"
+PREV=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TAG^" 2>/dev/null || true)
+if [ -n "$PREV" ]; then
+    printf '\n**Full Changelog**: https://github.com/1buran/ghost-messenger-sdk/compare/%s...%s\n' \
+        "$PREV" "$TAG" >> "$NOTES"
+fi
 gh release view "$TAG" >/dev/null 2>&1 ||
-    gh release create "$TAG" --title "$TAG" --generate-notes
+    gh release create "$TAG" --title "$TAG" --notes-file "$NOTES"
+rm -f "$NOTES"
 echo "✅ $TAG released"
 ```
 

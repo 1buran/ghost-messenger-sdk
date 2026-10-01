@@ -234,6 +234,10 @@ repository root, unlike the core.
 - Release by moving the `[Unreleased]` entries under a new
   `## [vX.Y.Z] - YYYY-MM-DD` heading and leaving `[Unreleased]` in place, then
   tag `main` with a lightweight tag: `git tag vX.Y.Z`.
+- The GitHub release of a version carries the `CHANGELOG.md` section of that
+  version — what changed since the previous release — followed by a
+  `**Full Changelog**: .../compare/PREV...TAG` line. The `release` task builds
+  the body from the changelog; do not ship the GitHub-generated notes.
 - The module is pre-1.0, so a breaking change to the public API is a `0.x`
   minor bump (`v0.1.0` → `v0.2.0`) until `v1.0.0`. Raising the required
   `ghost` version counts as one when it changes an imported type or signature.
