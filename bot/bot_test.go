@@ -97,7 +97,7 @@ func (c *testClient) connect(t *testing.T, b *Bot) {
 	}
 }
 
-func (c *testClient) sendText(t *testing.T, b *Bot, text string) {
+func (c *testClient) sendText(t *testing.T, b *Bot, text string) *protocol.GhostMessage {
 	t.Helper()
 
 	msg := protocol.NewTextMessage(c.id, protocol.GhostMessage_TEXT, text)
@@ -105,6 +105,7 @@ func (c *testClient) sendText(t *testing.T, b *Bot, text string) {
 	if err := node.NewP2PChannel(c.host, c.priv).Send(t.Context(), msg, to); err != nil {
 		t.Fatalf("❌ failed to send %q: %v", text, err)
 	}
+	return msg
 }
 
 func (c *testClient) waitFor(t *testing.T, typ protocol.GhostMessage_Type) *protocol.GhostMessage {
@@ -159,6 +160,27 @@ func (c *testClient) waitForText(t *testing.T, text string) *protocol.GhostMessa
 			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
 		case <-timeout:
 			t.Fatalf("❌ the bot did not send %q", text)
+		}
+	}
+}
+
+// waitForAck reads the answers of the bot until an ack of the given message
+// arrives. Every send opens its own stream, so the acks of several messages can
+// come in any order; this skips the ones of the other messages.
+func (c *testClient) waitForAck(t *testing.T, msgID string) *protocol.GhostMessage {
+	t.Helper()
+
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case msg := <-c.received:
+			if msg.GetType() == protocol.GhostMessage_ACK && msg.GetText() == msgID {
+				return msg
+			}
+		case err := <-c.errs:
+			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
+		case <-timeout:
+			t.Fatalf("❌ the bot did not acknowledge the message %q", msgID)
 		}
 	}
 }
@@ -353,5 +375,113 @@ func TestThrottleLimitsAStranger(t *testing.T) {
 	}
 	if ids := rosterIDs(b); len(ids) != 0 {
 		t.Fatalf("❌ the roster is %q, want it empty: the bot must not keep strangers", ids)
+	}
+}
+
+// TestTextOfASavedUserIsAcknowledged covers the answer to a user that started
+// the bot: instead of greeting it again, the bot acknowledges the message, so
+// the sender sees that the text was delivered.
+func TestTextOfASavedUserIsAcknowledged(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_SPEC)
+
+	sent := c.sendText(t, b, "hello")
+
+	c.waitForAck(t, sent.GetId())
+}
+
+// TestSavedUserTextRunsTheRegisteredReply covers the text handler a bot
+// registers with SetReply: it runs first and the bot acknowledges the message
+// after it, so the sender gets both the answer and the delivery signal.
+func TestSavedUserTextRunsTheRegisteredReply(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	b.SetReply(protocol.GhostMessage_TEXT, func(msg *protocol.GhostMessage) {
+		_, _ = b.SendMessage(msg.GetText(), msg.SenderID())
+	})
+
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_SPEC)
+
+	sent := c.sendText(t, b, "hello")
+
+	// the handler sends the echo and the bot then acknowledges the message;
+	// every send opens its own stream, so collect both instead of relying on
+	// the order they arrive in.
+	echoed, acked := false, false
+	for _, msg := range c.collect(t, time.Second) {
+		switch {
+		case msg.GetType() == protocol.GhostMessage_TEXT && msg.GetText() == "hello":
+			echoed = true
+		case msg.GetType() == protocol.GhostMessage_ACK && msg.GetText() == sent.GetId():
+			acked = true
+		}
+	}
+	if !echoed {
+		t.Fatal("❌ the registered text handler did not run")
+	}
+	if !acked {
+		t.Fatalf("❌ the bot did not acknowledge the message %q", sent.GetId())
+	}
+}
+
+// TestTextOfAStrangerIgnoresTheRegisteredReply covers the split between a
+// stranger and a saved user: the registered text handler answers the users of
+// the roster only, a stranger gets the greeting that asks for /start.
+func TestTextOfAStrangerIgnoresTheRegisteredReply(t *testing.T) {
+	b := newTestBot(t, "Echo")
+
+	called := make(chan struct{}, 1)
+	b.SetReply(protocol.GhostMessage_TEXT, func(*protocol.GhostMessage) {
+		called <- struct{}{}
+	})
+
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "hello")
+
+	msg := c.waitFor(t, protocol.GhostMessage_TEXT)
+	if !strings.Contains(msg.GetText(), startCommand) {
+		t.Fatalf("❌ the greeting is %q, want the %s hint", msg.GetText(), startCommand)
+	}
+
+	select {
+	case <-called:
+		t.Fatal("❌ the registered text handler ran for a stranger")
+	default:
+	}
+}
+
+// TestCommandIsAcknowledged covers the commands: a recognized command is text,
+// so the bot answers with its reply and acknowledges the command after it.
+func TestCommandIsAcknowledged(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	start := c.sendText(t, b, "/start")
+
+	spec, acked := false, false
+	for _, msg := range c.collect(t, time.Second) {
+		switch {
+		case msg.GetType() == protocol.GhostMessage_SPEC:
+			spec = true
+		case msg.GetType() == protocol.GhostMessage_ACK && msg.GetText() == start.GetId():
+			acked = true
+		}
+	}
+
+	if !spec {
+		t.Fatal("❌ the bot did not answer /start with the manifest")
+	}
+	if !acked {
+		t.Fatalf("❌ the bot did not acknowledge the command %q", start.GetId())
 	}
 }
