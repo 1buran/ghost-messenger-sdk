@@ -209,10 +209,16 @@ greeting that asks for `/start`, straight to the peer of that message.
 ### Greetings
 
 The greeting asks a user the bot does not know to start it: a stranger gets
-"send /start" as the answer to any message, delivered straight to the peer of
-that message, and is not saved. A user the bot has saved in the roster is not
-greeted again — the text, HTML and image messages of that user get an
-acknowledgement instead. Replace the greeting text:
+"send /start" as the answer to a text, HTML or image message, delivered straight
+to the peer of that message, and is not saved. The service messages of a
+stranger (`ack`, `meet`, `subscribe`, ...) are not greeted: a client
+acknowledges every text it receives, and answering those acknowledgements would
+loop. The outgoing greeting is throttled on its own, to one per minute per peer,
+whether or not the bot enables `WithThrottle`.
+
+A user the bot has saved in the roster is not greeted again — the text, HTML and
+image messages of that user get an acknowledgement instead. Replace the greeting
+text:
 
 ```go
 b.SetGreetings("Hello! I am the news bot. Send /help to see what I can do.")
