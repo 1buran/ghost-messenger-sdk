@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.4.2] - 2026-10-01
+
 ### Changed
 
 - The bot logs the chat notifications itself instead of building the client SSE
