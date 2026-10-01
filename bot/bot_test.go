@@ -97,14 +97,31 @@ func (c *testClient) connect(t *testing.T, b *Bot) {
 	}
 }
 
+// send writes a message to the bot over a direct connection.
+func (c *testClient) send(t *testing.T, b *Bot, msg *protocol.GhostMessage) {
+	t.Helper()
+
+	to := types.PeerID(b.h.ID().String())
+	if err := node.NewP2PChannel(c.host, c.priv).Send(t.Context(), msg, to); err != nil {
+		t.Fatalf("❌ failed to send %q: %v", msg.GetText(), err)
+	}
+}
+
 func (c *testClient) sendText(t *testing.T, b *Bot, text string) *protocol.GhostMessage {
 	t.Helper()
 
 	msg := protocol.NewTextMessage(c.id, protocol.GhostMessage_TEXT, text)
-	to := types.PeerID(b.h.ID().String())
-	if err := node.NewP2PChannel(c.host, c.priv).Send(t.Context(), msg, to); err != nil {
-		t.Fatalf("❌ failed to send %q: %v", text, err)
-	}
+	c.send(t, b, msg)
+	return msg
+}
+
+// sendAck acknowledges a message the bot sent, like a real client does for
+// every text it receives.
+func (c *testClient) sendAck(t *testing.T, b *Bot, msgID string) *protocol.GhostMessage {
+	t.Helper()
+
+	msg := protocol.NewTextMessage(c.id, protocol.GhostMessage_ACK, msgID)
+	c.send(t, b, msg)
 	return msg
 }
 
@@ -483,5 +500,44 @@ func TestCommandIsAcknowledged(t *testing.T) {
 	}
 	if !acked {
 		t.Fatalf("❌ the bot did not acknowledge the command %q", start.GetId())
+	}
+}
+
+// TestAckOfAStrangerIsNotGreeted covers the loop the greeting caused: a client
+// acknowledges every text it receives, so the acknowledgement of a greeting
+// comes back as a message of a stranger. The greeting answers a content message
+// only, so the service message of a stranger is left alone.
+func TestAckOfAStrangerIsNotGreeted(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendAck(t, b, "00000000-0000-0000-0000-000000000000")
+
+	if sent := c.collect(t, 500*time.Millisecond); len(sent) != 0 {
+		t.Fatalf("❌ the bot answered the ack of a stranger with %s, want nothing", sent[0].GetType())
+	}
+}
+
+// TestHelloOfAStrangerIsThrottled covers the outgoing greeting throttle: a
+// stranger that repeats its message gets the greeting once and not on every
+// message, even when the bot has no incoming throttle (WithThrottle).
+func TestHelloOfAStrangerIsThrottled(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	for range 3 {
+		c.sendText(t, b, "hello")
+	}
+
+	greetings := 0
+	for _, msg := range c.collect(t, 500*time.Millisecond) {
+		if msg.GetType() == protocol.GhostMessage_TEXT && msg.GetText() == b.hello {
+			greetings++
+		}
+	}
+	if greetings != 1 {
+		t.Fatalf("❌ the bot greeted the stranger %d times, want 1", greetings)
 	}
 }
