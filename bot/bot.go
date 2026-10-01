@@ -41,6 +41,14 @@ const (
 	// startCommand is the command that puts a user into the roster of the bot;
 	// /stop takes the user and the data of that user out again.
 	startCommand = "/start"
+
+	// helloDelay is the minimum interval between two greetings to the same user,
+	// and helloMaxUsers caps how many strangers the outgoing greeting tracks.
+	// The greeting throttle is always on, unlike the incoming one (WithThrottle):
+	// a client acknowledges every text it receives, and a greeting answered by
+	// the ack of the previous greeting would never stop.
+	helloDelay    = time.Minute
+	helloMaxUsers = 10_000
 )
 
 // logger is the package logger, scoped with the "bot" component.
@@ -78,8 +86,9 @@ type Bot struct {
 
 	hello string
 
-	throttle *throttler // throttle incoming messages
-	notifier *throttler // throttle outgoing messages
+	throttle      *throttler // throttle incoming messages
+	notifier      *throttler // throttle outgoing messages
+	helloThrottle *throttler // throttle outgoing greetings to strangers
 
 	// stop is closed when the context passed to NewBot is done; the throttlers
 	// stop their background goroutines on it.
@@ -132,6 +141,12 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	// default hello message
 	b.hello = fmt.Sprintf(
 		"Hello! I am %s bot. To start using me please send me the /start command.", b.name)
+
+	// the greeting is throttled on its own and always, unlike the incoming
+	// messages (WithThrottle), because a stranger is not tracked by that option.
+	if b.helloThrottle, err = newThrottler(ctx.Done(), helloMaxUsers, helloDelay); err != nil {
+		return nil, err
+	}
 
 	return b, nil
 }
@@ -238,9 +253,14 @@ func (b *Bot) handleStream(s network.Stream) {
 
 	// A user the bot has not saved gets the greeting that asks for /start and
 	// nothing else: the bot answers the users that started it, and a stranger is
-	// not stored (see joinOnStart).
+	// not stored (see joinOnStart). Only a content message is greeted: a client
+	// acknowledges every text it receives, so answering that acknowledgement of
+	// the greeting with another greeting would never stop — the /stop of a user
+	// and the farewell that follows it used to start exactly that loop.
 	if !b.roster.Saved(ghostID) {
-		b.answer(ghostID, peerID, b.hello)
+		if contentType(msg.GetType()) {
+			b.sendHello(ghostID, peerID)
+		}
 		return
 	}
 
@@ -259,9 +279,23 @@ func (b *Bot) handleStream(s network.Stream) {
 	// Acknowledge the content message of a saved user, so the sender sees that
 	// the message was delivered. The service messages drive the UI of the sender
 	// and need no delivery confirmation.
-	if acknowledgedType(msg.GetType()) {
+	if contentType(msg.GetType()) {
 		b.acknowledge(msg, ghostID)
 	}
+}
+
+// sendHello answers a stranger with the greeting that asks for /start, straight
+// to the peer the message came from. The greeting is throttled on its own: the
+// incoming throttle may be disabled, and every greeting is a text the client
+// acknowledges, so without the limit a peer that repeats its message — or
+// acknowledges the greeting — would turn it into a flood.
+func (b *Bot) sendHello(ghostID types.GhostID, peerID peer.ID) {
+	if !b.helloThrottle.Allowed(ghostID) {
+		logger.Debug("greeting throttled", "user", ghostID)
+		return
+	}
+
+	b.sendToPeer(peerID, b.hello)
 }
 
 // acknowledge confirms the delivery of a message of a saved user. A failure is
@@ -272,12 +306,11 @@ func (b *Bot) acknowledge(msg *protocol.GhostMessage, ghostID types.GhostID) {
 	}
 }
 
-// acknowledgedType reports whether a message of this type gets an
-// acknowledgement from the bot: the text, the HTML and the image messages carry
-// the content of the sender and confirm its delivery. The service messages
-// (ack, meet, subscribe, unsubscribe and spec) make the sender's UI react
-// instead. A command is text, so it is acknowledged as well, after its reply.
-func acknowledgedType(typ protocol.GhostMessage_Type) bool {
+// contentType reports whether a message of this type carries the content of the
+// sender: the text, the HTML and the image messages. The service messages (ack,
+// meet, subscribe, unsubscribe and spec) drive the UI of the sender instead. A
+// command is text, so it is content too.
+func contentType(typ protocol.GhostMessage_Type) bool {
 	switch typ {
 	case protocol.GhostMessage_TEXT, protocol.GhostMessage_HTML, protocol.GhostMessage_IMAGE:
 		return true
@@ -290,7 +323,7 @@ func acknowledgedType(typ protocol.GhostMessage_Type) bool {
 // the chat service when the roster knows the user, and straight to the peer of
 // the stream otherwise. A stranger is never saved (see joinOnStart), so the
 // roster has no address for them and the chat service has nothing to send to —
-// the greeting and the throttle notice of a stranger go over this path.
+// the throttle notice of a stranger goes over this path.
 func (b *Bot) answer(ghostID types.GhostID, peerID peer.ID, text string) {
 	if b.roster.Saved(ghostID) {
 		if _, err := b.im.SendText(text, ghostID); err != nil {

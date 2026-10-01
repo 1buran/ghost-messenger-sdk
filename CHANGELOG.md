@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The greeting of a stranger is throttled on its own: the bot sends it at most
+  once per minute per peer, independent of `WithThrottle`. A client acknowledges
+  every text it receives, so without the limit a peer that repeats its message
+  turns the greeting into a flood.
+
+### Fixed
+
+- The greeting no longer answers the service messages of a stranger. A client
+  acknowledges every text it receives, so the bot answered the acknowledgement
+  of its own greeting with another greeting, endlessly: `/stop` makes the client
+  acknowledge the unsubscribe control and the farewell after the bot has already
+  forgotten the user, and the bot greeted those acks. Only a content message
+  (text, HTML, image) of a stranger gets the greeting now; its service messages
+  are left alone.
+
 ## [v0.4.0] - 2026-10-01
 
 ### Backward Incompatible Changes
