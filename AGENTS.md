@@ -44,10 +44,15 @@ messenger core.
 
 The SDK is the only import of a bot: everything a bot has to name — a logger, a
 message, a message type — is exposed here, and the example bot demonstrates it by
-importing nothing else. The surface still leaks core types where a bot would have
-to name them: `sdk.Init` returns `types.GhostID`, `crypto.PrivKey` and
-`host.Host`, and the senders take a `types.GhostID`. Close them one by one when a
-bot needs to name one.
+importing nothing else. The bot API keeps naming core types — `sdk.Init` returns
+`types.GhostID`, `crypto.PrivKey` and `host.Host`, and the senders take a
+`types.GhostID` — and that stays: the dependency on the core is deliberate, and
+wrapping its types here would only add a surface to keep in step with the core.
+For the same reason do not copy or re-wrap the core's helpers (a logger, an
+`htmlpart` function, a dispatcher) just to keep them out of the SDK's imports.
+The direction is the opposite one: where the SDK would take a thick core
+implementation, take the narrow interface the code actually uses, as `bot/news`
+does with its `EventsRepository`, `Sender` and `Pusher`.
 
 The messenger core is the single non-obvious dependency:
 `github.com/1buran/ghost-messenger`. It lives at the root of its repository, so
@@ -172,7 +177,9 @@ repository root, unlike the core.
 - Decoupling: depend on narrow interfaces declared in the consumer package, not
   on concrete types or on one shared fat interface. `bot/news` receives only
   the `EventsRepository`, `Sender` and `Pusher` methods it uses and never
-  imports `sdk`.
+  imports `sdk`. That is the whole rule: a thick core implementation becomes a
+  narrow interface at the consumer, while a thin core helper is used as it is
+  and never copied into the SDK.
 - SOLID, Go style:
   - SRP: one package/type = one responsibility (`handlers` routes, `news`
     delivers, `pusher` tracks reads, `subscriptions` stores topics).
