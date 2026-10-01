@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The bot logs the chat notifications itself instead of building the client SSE
+  pipeline. A bot has no UI, so the `chat.Notifier` of a bot is now a small
+  logger in the SDK, and the SDK no longer depends on the core `sse` and `core`
+  packages (nor starts a dispatcher goroutine for a UI that is not there). The
+  behaviour is unchanged: those notifications were only traced at Debug before.
+
 ## [v0.4.1] - 2026-10-01
 
 ### Changed

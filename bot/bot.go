@@ -21,11 +21,9 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 
 	"github.com/1buran/ghost-messenger/chat"
-	"github.com/1buran/ghost-messenger/core"
 	"github.com/1buran/ghost-messenger/logging"
 	"github.com/1buran/ghost-messenger/node"
 	"github.com/1buran/ghost-messenger/protocol"
-	"github.com/1buran/ghost-messenger/sse"
 	"github.com/1buran/ghost-messenger/types"
 
 	sdk "github.com/1buran/ghost-messenger-sdk"
@@ -57,17 +55,15 @@ var logger = logging.New("bot")
 var Policy = bluemonday.StrictPolicy()
 
 type Bot struct {
-	id       types.GhostID
-	name     string
-	room     string
-	h        host.Host
-	roster   sdk.Roster
-	store    sdk.Store
-	im       chat.Service
-	bus      *sse.Bus
-	dispatch *core.Dispatcher
-	rt       *routing.RoutingDiscovery
-	kdht     *dht.IpfsDHT
+	id     types.GhostID
+	name   string
+	room   string
+	h      host.Host
+	roster sdk.Roster
+	store  sdk.Store
+	im     chat.Service
+	rt     *routing.RoutingDiscovery
+	kdht   *dht.IpfsDHT
 
 	// p2p is the channel the chat service sends through; the bot also uses it
 	// directly for the answers the roster cannot address (the greeting of a
@@ -108,13 +104,8 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 		return nil, err
 	}
 
-	b.dispatch = core.NewDispatcher()
-	b.dispatch.RegisterConsumer(&sse.SSEMessage{})
-	go b.dispatch.Run(ctx)
-	b.bus = sse.NewBus(b.dispatch)
-
 	b.p2p = node.NewP2PChannel(b.h, privKey)
-	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, b.bus)
+	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{})
 
 	// basic commands:
 	handlers := handlers.NewHandlers()
@@ -169,14 +160,6 @@ func (b *Bot) SetCommand(cmd, desc, arg string, action handlers.Action) {
 // is acknowledged after its handler, so the sender sees the delivery.
 func (b *Bot) SetReply(typ GhostMessageType, action handlers.Action) {
 	b.handlers.SetReplyOn(typ, action)
-}
-
-func (b *Bot) listenSSEBus() {
-	go func() {
-		for msg := range sse.SSEMEssageBus {
-			logger.Debug("sse event", "message", string(msg.Bytes()))
-		}
-	}()
 }
 
 func (b *Bot) handlersTemplateContext() []map[string]string {
@@ -371,8 +354,6 @@ func (b *Bot) joinOnStart(command string, ghostID types.GhostID, peerID peer.ID)
 func (b *Bot) Database() *badger.DB { return b.store.Database() }
 
 func (b *Bot) RunForever(ctx context.Context) {
-	b.listenSSEBus()
-
 	b.h.SetStreamHandler(protocol.BotID, b.handleStream)
 	b.h.SetStreamHandler(protocol.StreamID, b.handleStream)
 
