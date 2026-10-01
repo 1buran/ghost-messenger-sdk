@@ -65,9 +65,8 @@ type EchoBot struct {
 	*bot.Bot
 }
 
-// Echo acknowledges the incoming message and sends the same text back.
+// Echo sends the same text back; the bot acknowledges the incoming message.
 func (e *EchoBot) Echo(msg *bot.GhostMessage) {
-	_ = e.SendAck(msg.GetId(), msg.SenderID())
 	_, _ = e.SendMessage(msg.GetText(), msg.SenderID())
 }
 
@@ -148,23 +147,28 @@ incoming `bot.GhostMessageType` — `bot.GhostMessageText`, `bot.GhostMessageAck
 and the other types. A handler receives the whole `*bot.GhostMessage`.
 
 Note that the `/help`, `/start`, `/stop`, `/update`, `/subscribe`,
-`/unsubscribe` and `/subscriptions` commands stay registered; a `SetReply` for
-`TEXT` replaces the default greeting, so decide whether unknown text should hit
-your handler or the built-in commands first.
+`/unsubscribe` and `/subscriptions` commands stay registered and win over the
+text handler: a message that matches a command runs that command and is
+acknowledged after it. Any other text of a user in the roster runs the handler
+registered for `TEXT`, and the bot acknowledges that after it too.
 
 A user joins the roster of the bot with `/start` and leaves it with `/stop`. The
 bot records the peer the message came from right before the `/start` handler
 runs: the GhostID of a client the bot has not saved has no peer address, and the
 manifest would have nowhere to go. Only `/start` joins the roster — a client
 keeps every peer it meets because otherwise it has nobody to write to, while a
-bot would collect strangers. Any other message of a user the bot does not know
-gets the greeting that asks for `/start`, delivered straight to the peer of the
-message and without saving the user; the notice about a throttled message of a
-stranger goes the same way. `/stop` sends the unsubscribe control and the
-farewell while the address is still known, and then drops everything the bot
-holds about the user: the contact, the subscriptions, the notifications and the
-pushes that were waiting for an ack, and the read cursor; the client drops the
-bot spec when it gets that unsubscribe.
+bot would collect strangers. A text, HTML or image message of a user the bot
+has saved is answered with an acknowledgement, so the sender sees the delivery —
+a recognized command after its reply. The service messages (`ack`, `meet`,
+`subscribe`, `unsubscribe`, `spec`) drive the UI of the sender instead. Any
+message of a user the bot does not know gets the greeting that asks for
+`/start`, delivered straight to the peer of the message and without saving the
+user; the notice about a throttled message of a stranger goes the same way.
+`/stop` sends the unsubscribe control and the farewell while the address is
+still known, and then drops everything the bot holds about the user: the
+contact, the subscriptions, the notifications and the pushes that were waiting
+for an ack, and the read cursor; the client drops the bot spec when it gets
+that unsubscribe.
 
 ### Throttling
 
@@ -197,16 +201,18 @@ b.SendManifest(msg.SenderID())                    // the bot command manifest
 ```
 
 A send reaches a user the bot has saved in the roster: the address of a
-`GhostID` is what `/start` records for it. The handlers see the users of the
-roster as well — a message of anyone else is answered with the greeting that
-asks for `/start`, straight to the peer of that message.
+`GhostID` is what `/start` records for it. The bot acknowledges the text, HTML
+and image messages of such a user itself, so `SendAck` is for the cases a
+handler answers on its own; a message of anyone else is answered with the
+greeting that asks for `/start`, straight to the peer of that message.
 
 ### Greetings
 
-By default the bot replies to any text message with "send /start". The same
-greeting answers every message of a user the bot does not know yet, delivered
-straight to the peer of that message: a stranger is told how to start the bot
-without being saved in the roster. Replace the text:
+The greeting asks a user the bot does not know to start it: a stranger gets
+"send /start" as the answer to any message, delivered straight to the peer of
+that message, and is not saved. A user the bot has saved in the roster is not
+greeted again — the text, HTML and image messages of that user get an
+acknowledgement instead. Replace the greeting text:
 
 ```go
 b.SetGreetings("Hello! I am the news bot. Send /help to see what I can do.")
