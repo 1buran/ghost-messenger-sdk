@@ -8,9 +8,10 @@ Instructions for AI agents working in this repository.
   `~/worklogs/ghost-messenger-sdk.txt` (the maintainer's local notes, outside
   the repo) describing what changed and why. Write new entries at the beginning
   of the file (newest first) using the `@date`, `@title` and `@pt` markers.
-- Update `CHANGELOG.md` under `[Unreleased]` in the same change set for every
-  notable change (public API, behavior, fixes, removals, security); do not
-  defer changelog assembly to release time.
+- Update `CHANGELOG.md` under `[Unreleased]` only immediately before a commit,
+  never during review, testing or intermediate iterations. Describe the final
+  state and the net change against the previous commit or release; do not log
+  each intermediate fix or rework. Keep the section compact.
 
 ## Language policy
 
@@ -97,7 +98,7 @@ in the workspace for exactly that version):
 
 ```go
 // ~/projects/go.work
-replace github.com/1buran/ghost-messenger v0.3.0 => ./ghost-messenger
+replace github.com/1buran/ghost-messenger v0.18.1 => ./ghost-messenger
 ```
 
 `GOWORK=off` bypasses the workspace and reproduces what a public consumer sees.
@@ -161,6 +162,8 @@ repository root, unlike the core.
   root of a bot process.
 - `bot/bot.go` — `Bot`, `NewBot`, the stream handler, the built-in commands and
   `RunForever`.
+- `bot/meet.go` — automatic acceptance of `MEET_REQUEST`: the bot answers with
+  `MEET_ACK` and `MEET_ACCEPT` without adding the client to its roster.
 - `bot/commands.go`, `bot/senders.go` — the built-in command actions and the
   send helpers (`SendMessage`, `SendAck`, `SendHTML`, `SendManifest`).
 - `bot/network.go` — DHT discovery, announcing and the subscribers connector.
@@ -235,9 +238,11 @@ repository root, unlike the core.
 
 - `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-- Keep the `[Unreleased]` section at the top and add entries there as part of
-  the change set. Categories, in this order: `Backward Incompatible Changes`,
-  `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`.
+- Keep the `[Unreleased]` section at the top. Assemble its entries immediately
+  before the commit from the final diff; do not append during review or testing.
+  Describe the net change, not every iteration. Categories, in this order:
+  `Backward Incompatible Changes`, `Added`, `Changed`, `Deprecated`, `Removed`,
+  `Fixed`, `Security`.
 - Release by moving the `[Unreleased]` entries under a new
   `## [vX.Y.Z] - YYYY-MM-DD` heading and leaving `[Unreleased]` in place, then
   tag `main` with a lightweight tag: `git tag vX.Y.Z`.
