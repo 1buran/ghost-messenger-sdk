@@ -126,10 +126,10 @@ commands already registered:
 
 | Command | Description |
 | --- | --- |
-| `/start` | add the sender to the roster and send the manifest |
+| `/start` | add the sender to the roster, announce the bot name and send the manifest |
 | `/stop` | remove the sender from the roster and drop its subscriptions and read cursor |
 | `/help` | send the list of commands |
-| `/update` | re-send the bot manifest |
+| `/update` | re-send the bot name and manifest |
 | `/subscribe [topics]` | subscribe the sender to topics |
 | `/unsubscribe [topics]` | unsubscribe the sender |
 | `/subscriptions` | list the sender's topics |
@@ -143,8 +143,9 @@ b.SetReply(bot.GhostMessageText, onText)   // handler for a message type
 
 `SetCommand` takes the command, the description shown by `/help` and in the
 manifest, the argument placeholder and the action. `SetReply` handles an
-incoming `bot.GhostMessageType` — `bot.GhostMessageText`, `bot.GhostMessageAck`
-and the other types. A handler receives the whole `*bot.GhostMessage`.
+incoming `bot.GhostMessageType` — `bot.GhostMessageText`, `bot.GhostMessageAck`,
+`bot.GhostMessageMeetRequest` and the other types. A handler receives the whole
+`*bot.GhostMessage`.
 
 Note that the `/help`, `/start`, `/stop`, `/update`, `/subscribe`,
 `/unsubscribe` and `/subscriptions` commands stay registered and win over the
@@ -152,18 +153,28 @@ text handler: a message that matches a command runs that command and is
 acknowledged after it. Any other text of a user in the roster runs the handler
 registered for `TEXT`, and the bot acknowledges that after it too.
 
-A user joins the roster of the bot with `/start` and leaves it with `/stop`. The
-bot records the peer the message came from right before the `/start` handler
-runs: the GhostID of a client the bot has not saved has no peer address, and the
-manifest would have nowhere to go. Only `/start` joins the roster — a client
-keeps every peer it meets because otherwise it has nobody to write to, while a
-bot would collect strangers. A text, HTML or image message of a user the bot
-has saved is answered with an acknowledgement, so the sender sees the delivery —
-a recognized command after its reply. The service messages (`ack`, `meet`,
-`subscribe`, `unsubscribe`, `spec`) drive the UI of the sender instead. Any
-message of a user the bot does not know gets the greeting that asks for
-`/start`, delivered straight to the peer of the message and without saving the
-user; the notice about a throttled message of a stranger goes the same way.
+A client adds the bot through the MEET handshake: the bot answers every
+`MEET_REQUEST` with `MEET_ACK` and `MEET_ACCEPT` carrying its name, so the client
+can store the bot as a contact. The handshake alone does not add the client to
+the bot roster. The client then sends `/start`; the bot records the peer the
+message came from right before the `/start` handler runs, because the GhostID of
+a client the bot has not saved has no peer address and the manifest would have
+nowhere to go. Only `/start` joins the roster — a client keeps every peer it
+meets because otherwise it has nobody to write to, while a bot would collect
+strangers. `/start` and `/update` announce the current bot name with
+`MEET_UPDATE` before the manifest.
+
+A text, HTML or image message of a user the bot has saved is answered with an
+acknowledgement, so the sender sees the delivery — a recognized command after
+its reply. The service messages (`ack`, `meet_request`, `meet_accept`,
+`meet_decline`, `meet_update`, `meet_ack`, `subscribe`, `unsubscribe`, `spec`)
+drive the UI of the sender instead. Any message of a user the bot does not know
+gets the greeting that asks for `/start`, delivered straight to the peer of the
+message and without saving the user; the notice about a throttled message of a
+stranger goes the same way. The legacy `meet` type is kept for old clients and
+is exposed as deprecated `bot.GhostMessageMeet`; new clients send the explicit
+`MEET_*` types.
+
 `/stop` sends the unsubscribe control and the farewell while the address is
 still known, and then drops everything the bot holds about the user: the
 contact, the subscriptions, the notifications and the pushes that were waiting
@@ -211,7 +222,7 @@ greeting that asks for `/start`, straight to the peer of that message.
 The greeting asks a user the bot does not know to start it: a stranger gets
 "send /start" as the answer to a text, HTML or image message, delivered straight
 to the peer of that message, and is not saved. The service messages of a
-stranger (`ack`, `meet`, `subscribe`, ...) are not greeted: a client
+stranger (`ack`, `meet_request`, `meet_accept`, ...) are not greeted: a client
 acknowledges every text it receives, and answering those acknowledgements would
 loop. The outgoing greeting is throttled on its own, to one per minute per peer,
 whether or not the bot enables `WithThrottle`.

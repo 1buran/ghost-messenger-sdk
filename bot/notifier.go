@@ -2,6 +2,7 @@ package bot
 
 import (
 	"github.com/1buran/ghost-messenger/chat"
+	"github.com/1buran/ghost-messenger/protocol"
 	"github.com/1buran/ghost-messenger/types"
 )
 
@@ -21,6 +22,14 @@ func (sendEvents) NotifySend(msgID string, text any, to types.GhostID, alias str
 func (sendEvents) NotifySendImage(msgID, bs64, title string, to types.GhostID, alias string) {
 	// the base64 image would flood the log, so only its title goes in
 	logger.Debug("image sent", "id", msgID, "title", title, "to", to, "alias", alias)
+}
+
+func (sendEvents) NotifySendForward(msgID, note string, inner *protocol.GhostMessage, to types.GhostID, alias string) {
+	logger.Debug("forward sent", "id", msgID, "note", note, "inner", inner.GetId(), "to", to, "alias", alias)
+}
+
+func (sendEvents) NotifyFailed(msgID string) {
+	logger.Debug("message send failed", "id", msgID)
 }
 
 func (sendEvents) NotifyAlert(text string) {

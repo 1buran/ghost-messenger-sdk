@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/dgraph-io/badger/v4"
 
 	dht "github.com/libp2p/go-libp2p-kad-dht"
@@ -105,7 +107,7 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	}
 
 	b.p2p = node.NewP2PChannel(b.h, privKey)
-	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{})
+	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{}, nil)
 
 	// basic commands:
 	handlers := handlers.NewHandlers()
@@ -210,7 +212,7 @@ func (b *Bot) handleStream(s network.Stream) {
 	defer func() { _ = s.Close() }()
 
 	peerID := s.Conn().RemotePeer()
-	msg, err := protocol.Read(s, peerID, b.roster.PeerAddressMatch)
+	msg, err := protocol.Read(protocol.IdleReader(s), peerID, b.roster.PeerAddressMatch)
 	if err != nil {
 		logger.Fail("failed to read message from stream", "error", err)
 		return
@@ -223,6 +225,11 @@ func (b *Bot) handleStream(s network.Stream) {
 			b.handleThrottleError(ghostID, peerID, err)
 			return
 		}
+	}
+
+	if msg.GetType() == protocol.GhostMessage_MEET_REQUEST {
+		b.acceptMeet(peerID)
+		return
 	}
 
 	matched := ""
@@ -290,9 +297,9 @@ func (b *Bot) acknowledge(msg *protocol.GhostMessage, ghostID types.GhostID) {
 }
 
 // contentType reports whether a message of this type carries the content of the
-// sender: the text, the HTML and the image messages. The service messages (ack,
-// meet, subscribe, unsubscribe and spec) drive the UI of the sender instead. A
-// command is text, so it is content too.
+// sender: the text, the HTML and the image messages. The service messages (ACK,
+// the MEET handshake, SUBSCRIBE, UNSUBSCRIBE and SPEC) drive the UI of the
+// sender instead. A command is text, so it is content too.
 func contentType(typ protocol.GhostMessage_Type) bool {
 	switch typ {
 	case protocol.GhostMessage_TEXT, protocol.GhostMessage_HTML, protocol.GhostMessage_IMAGE:
@@ -325,11 +332,17 @@ func (b *Bot) sendToPeer(peerID peer.ID, text string) {
 	msg := protocol.NewTextMessage(b.id, protocol.GhostMessage_TEXT, text)
 	logger.Debug("answering the peer", "peer", peerID)
 
+	data, err := proto.Marshal(msg)
+	if err != nil {
+		logger.Fail("failed to marshal the message", "peer", peerID, "error", err)
+		return
+	}
+
 	// the timeout matches the one the chat service sends with
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	if err := b.p2p.Send(ctx, msg, types.PeerID(peerID.String())); err != nil {
+	if err := b.p2p.Send(ctx, data, types.PeerID(peerID.String())); err != nil {
 		logger.Fail("failed to send the message", "peer", peerID, "error", err)
 	}
 }

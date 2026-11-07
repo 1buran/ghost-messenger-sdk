@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.0] - 2026-11-07
+
+### Backward Incompatible Changes
+
+- The required `github.com/1buran/ghost-messenger` version is now `v0.18.1`.
+  `sdk.Roster.Delete` returns an error, and `bot.GhostMessageMeet` is deprecated
+  in favor of the explicit `MEET_*` message types.
+- A bot answers `MEET_REQUEST` with `MEET_ACK` and `MEET_ACCEPT`; `/start` and
+  `/update` send `MEET_UPDATE` instead of the legacy `MEET`. The legacy
+  handshake is not completed for old clients.
+
+### Added
+
+- `bot.GhostMessageMeetRequest`, `bot.GhostMessageMeetAccept`,
+  `bot.GhostMessageMeetDecline`, `bot.GhostMessageMeetUpdate` and
+  `bot.GhostMessageMeetAck`.
+
+### Changed
+
+- The bot runtime follows the current core API: the chat notifier reports
+  forwards and failed sends, `chat.NewService` receives the optional message
+  store, frames are marshaled before `P2PChannel.Send`, and streams use
+  `protocol.IdleReader`.
+
 ## [v0.4.2] - 2026-10-01
 
 ### Changed

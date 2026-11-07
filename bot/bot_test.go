@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/libp2p/go-libp2p/core/crypto"
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
@@ -76,7 +78,7 @@ func newTestClient(t *testing.T) *testClient {
 	h.SetStreamHandler(protocol.StreamID, func(s network.Stream) {
 		defer func() { _ = s.Close() }()
 
-		msg, err := protocol.Read(s, s.Conn().RemotePeer(),
+		msg, err := protocol.Read(protocol.IdleReader(s), s.Conn().RemotePeer(),
 			func(peer.ID, string) bool { return true })
 		if err != nil {
 			c.errs <- err
@@ -101,8 +103,13 @@ func (c *testClient) connect(t *testing.T, b *Bot) {
 func (c *testClient) send(t *testing.T, b *Bot, msg *protocol.GhostMessage) {
 	t.Helper()
 
+	data, err := proto.Marshal(msg)
+	if err != nil {
+		t.Fatalf("❌ failed to marshal %q: %v", msg.GetText(), err)
+	}
+
 	to := types.PeerID(b.h.ID().String())
-	if err := node.NewP2PChannel(c.host, c.priv).Send(t.Context(), msg, to); err != nil {
+	if err := node.NewP2PChannel(c.host, c.priv).Send(t.Context(), data, to); err != nil {
 		t.Fatalf("❌ failed to send %q: %v", msg.GetText(), err)
 	}
 }
@@ -224,6 +231,39 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("❌ the bot did not %s", what)
+}
+
+// TestMeetRequestIsAccepted covers the handshake that lets a client add the
+// bot: the bot confirms receipt and accepts the request, but does not add the
+// client to its own roster — that happens on /start.
+func TestMeetRequestIsAccepted(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.send(t, b, protocol.NewTextMessage(c.id, protocol.GhostMessage_MEET_REQUEST, "Alice"))
+
+	acked, accepted := false, false
+	for _, msg := range c.collect(t, time.Second) {
+		switch msg.GetType() {
+		case protocol.GhostMessage_MEET_ACK:
+			acked = true
+		case protocol.GhostMessage_MEET_ACCEPT:
+			accepted = true
+			if msg.GetText() != b.name {
+				t.Fatalf("❌ MEET_ACCEPT carries %q, want the bot name %q", msg.GetText(), b.name)
+			}
+		}
+	}
+	if !acked {
+		t.Fatal("❌ the bot did not acknowledge the meet request")
+	}
+	if !accepted {
+		t.Fatal("❌ the bot did not accept the meet request")
+	}
+	if ids := rosterIDs(b); len(ids) != 0 {
+		t.Fatalf("❌ the roster is %q, want it empty before /start", ids)
+	}
 }
 
 // TestStartSendsTheManifestToAnUnknownClient covers the first contact: a client
@@ -485,11 +525,13 @@ func TestCommandIsAcknowledged(t *testing.T) {
 
 	start := c.sendText(t, b, "/start")
 
-	spec, acked := false, false
+	spec, announced, acked := false, false, false
 	for _, msg := range c.collect(t, time.Second) {
 		switch {
 		case msg.GetType() == protocol.GhostMessage_SPEC:
 			spec = true
+		case msg.GetType() == protocol.GhostMessage_MEET_UPDATE && msg.GetText() == b.name:
+			announced = true
 		case msg.GetType() == protocol.GhostMessage_ACK && msg.GetText() == start.GetId():
 			acked = true
 		}
@@ -497,6 +539,9 @@ func TestCommandIsAcknowledged(t *testing.T) {
 
 	if !spec {
 		t.Fatal("❌ the bot did not answer /start with the manifest")
+	}
+	if !announced {
+		t.Fatal("❌ the bot did not announce its name with MEET_UPDATE")
 	}
 	if !acked {
 		t.Fatalf("❌ the bot did not acknowledge the command %q", start.GetId())

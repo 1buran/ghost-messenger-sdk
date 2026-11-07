@@ -19,9 +19,9 @@ func (b *Bot) Help(msg *protocol.GhostMessage) {
 	_, _ = b.im.SendText(buf.String(), msg.SenderID())
 }
 
-// Meet sends a MEET message and the bot manifest to the message sender.
+// Meet announces the bot name and sends the manifest to the message sender.
 func (b *Bot) Meet(msg *protocol.GhostMessage) {
-	b.im.SendMeet(b.name, msg.SenderID())
+	b.im.SendMeetUpdate(b.name, msg.SenderID())
 	b.SendManifest(msg.SenderID())
 }
 
@@ -63,7 +63,9 @@ func (b *Bot) Stop(msg *protocol.GhostMessage) {
 		logger.Fail("failed to send the farewell", "user", user, "error", err)
 	}
 
-	b.roster.Delete(user)
+	if err := b.roster.Delete(user); err != nil {
+		logger.Fail("failed to delete the contact", "user", user, "error", err)
+	}
 	if err := b.subs.DeleteAllSubscriptions(user); err != nil {
 		logger.Fail("failed to delete all subscriptions", "user", user, "error", err)
 	}

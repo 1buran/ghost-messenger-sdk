@@ -36,7 +36,7 @@ type Roster interface {
 	PeerAddressMatch(peerID peer.ID, rawGhostID string) bool
 	Add(id types.PeerID, bot bool) error
 	All() iter.Seq[contacts.Contact]
-	Delete(id types.GhostID)
+	Delete(id types.GhostID) error
 	Saved(id types.GhostID) bool
 }
 
