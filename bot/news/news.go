@@ -2,6 +2,7 @@ package news
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/1buran/ghost-messenger/htmlpart"
@@ -40,6 +41,12 @@ type Service struct {
 	subs   SubscriptionsRepository
 	sender Sender
 	pusher Pusher
+
+	// inflight holds the users whose Fetch is running. StartNews launches a
+	// Fetch every minute, and a slow send may outlive the interval; a second
+	// Fetch for the same user would start from the same cursor and deliver the
+	// same events again.
+	inflight sync.Map // types.GhostID -> struct{}
 }
 
 func NewService(
@@ -78,8 +85,16 @@ func (s *Service) PublishWithTTL(topic string, content []byte, html bool, ttl ti
 	return s.events.TrackEventWithTTL(s.Prefix(html), topic+":", content, ttl)
 }
 
-// Fetch delivers the user's unread news to them.
+// Fetch delivers the user's unread news to them. A Fetch already running for
+// the same user makes this call a no-op: both would read the same cursor and
+// send the same events.
 func (s *Service) Fetch(user types.GhostID) {
+	if _, loaded := s.inflight.LoadOrStore(user, struct{}{}); loaded {
+		logger.Debug("fetch already in progress", "user", user)
+		return
+	}
+	defer s.inflight.Delete(user)
+
 	logger.Debug("fetching news", "user", user)
 
 	cursorPos, err := s.pusher.LastRead(user)
@@ -111,12 +126,21 @@ func (s *Service) Fetch(user types.GhostID) {
 			logger.Debug("iterating", "event_id", string(eventID))
 			safeText := htmlpart.ForceOneLine(data)
 			msgID, err := s.sender.SendRawHTML(string(safeText), user)
+
+			// A send error leaves delivery unknown: the frame may have been
+			// written before the stream failed. Track the push anyway, so an
+			// ACK — the only proof of delivery — still advances the read
+			// cursor instead of being dropped. Without an ACK the event stays
+			// unread and is retried.
+			if msgID != "" {
+				if trackErr := s.pusher.TrackPush(msgID, string(eventID), user); trackErr != nil {
+					logger.Fail("failed to track push", "user", user, "error", trackErr)
+				}
+			}
+
 			if err != nil {
 				logger.Fail("failed to send news", "user", user, "error", err)
 				return false
-			}
-			if err := s.pusher.TrackPush(msgID, string(eventID), user); err != nil {
-				logger.Fail("failed to track push", "user", user, "error", err)
 			}
 			return stophtm()
 		})
@@ -125,12 +149,18 @@ func (s *Service) Fetch(user types.GhostID) {
 		_ = s.events.IterEvents(txtPrefix, topic, cursorPos, func(eventID []byte, data []byte) bool {
 			safeText := strings.ReplaceAll(string(data), "\n", "<br>")
 			msgID, err := s.sender.SendText(safeText, user)
+
+			// Same as for HTML: a send error leaves delivery unknown, so
+			// register the push and let an ACK, if it comes, move the cursor.
+			if msgID != "" {
+				if trackErr := s.pusher.TrackPush(msgID, string(eventID), user); trackErr != nil {
+					logger.Fail("failed to track push", "user", user, "error", trackErr)
+				}
+			}
+
 			if err != nil {
 				logger.Fail("failed to send news", "user", user, "error", err)
 				return false
-			}
-			if err := s.pusher.TrackPush(msgID, string(eventID), user); err != nil {
-				logger.Fail("failed to track push", "user", user, "error", err)
 			}
 			return stoptxt()
 		})

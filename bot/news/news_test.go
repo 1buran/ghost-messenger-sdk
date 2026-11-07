@@ -2,6 +2,8 @@ package news
 
 import (
 	"bytes"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,4 +176,78 @@ func TestFetchSendsUnreadNews(t *testing.T) {
 		t.Fatalf("❌ TrackPush user = %q, event = %q, want ghost-1 and a non-empty event ID",
 			pusher.pushedUser, pusher.pushedEventID)
 	}
+}
+
+func TestFetchTracksPushEvenWhenSendFails(t *testing.T) {
+	t.Parallel()
+
+	events := &fakeEvents{events: []struct {
+		key  []byte
+		id   []byte
+		data []byte
+	}{
+		{key: []byte("news:html:topic:id-1"), id: []byte("id-1"), data: []byte("html")},
+	}}
+
+	sender := &fakeSender{sendError: errors.New("stream failed after the write")}
+	pusher := &fakePusher{}
+
+	s := NewService(events, &fakeSubs{topics: [][]byte{[]byte("topic")}}, sender, pusher)
+	s.Fetch("ghost-1")
+
+	if pusher.pushedMsgID != "html-1" || pusher.pushedEventID != "id-1" {
+		t.Fatalf("❌ TrackPush(%q, %q), want (html-1, id-1): a delivered message must be tracked even when Send fails",
+			pusher.pushedMsgID, pusher.pushedEventID)
+	}
+}
+
+type blockingSender struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (s *blockingSender) SendRawHTML(string, types.GhostID) (string, error) {
+	s.calls.Add(1)
+	s.entered <- struct{}{}
+	<-s.release
+	return "html-1", nil
+}
+
+func (s *blockingSender) SendText(string, types.GhostID) (string, error) { return "text-1", nil }
+
+func TestFetchSkipsConcurrentCallForSameUser(t *testing.T) {
+	t.Parallel()
+
+	events := &fakeEvents{events: []struct {
+		key  []byte
+		id   []byte
+		data []byte
+	}{
+		{key: []byte("news:html:topic:id-1"), id: []byte("id-1"), data: []byte("html")},
+	}}
+
+	sender := &blockingSender{
+		entered: make(chan struct{}, 1),
+		release: make(chan struct{}),
+	}
+
+	s := NewService(events, &fakeSubs{topics: [][]byte{[]byte("topic")}}, sender, &fakePusher{})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Fetch("ghost-1")
+	}()
+
+	<-sender.entered // the first Fetch is inside the send now
+
+	s.Fetch("ghost-1") // must return without a second send
+
+	if got := sender.calls.Load(); got != 1 {
+		t.Fatalf("❌ SendRawHTML was called %d times, want 1: the second Fetch must be skipped", got)
+	}
+
+	close(sender.release)
+	<-done
 }

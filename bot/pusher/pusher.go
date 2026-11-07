@@ -112,7 +112,10 @@ func (s *Service) AckProcessing(ackMessage string) {
 
 		logger.Debug("push found", "key", string(key))
 
-		val, _ := item.ValueCopy(nil)
+		val, err := item.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
 		parts := bytes.Split(val, []byte(":"))
 		if len(parts) != 2 { // ubknown format, ignore
 			return fmt.Errorf("invalid data format, want: %q, got: %s", "eventID:peerID", val)
@@ -121,9 +124,28 @@ func (s *Service) AckProcessing(ackMessage string) {
 		eventID, peerID := parts[0], parts[1]
 		k := append([]byte(readPrefix), peerID...)
 
-		logger.Debug("update read cursor", "key", string(k), "event_id", string(eventID))
-		if err := txn.Set(k, eventID); err != nil {
+		// Every message goes over its own stream, so the ACKs can arrive in any
+		// order. The cursor is a position in the event log and must only move
+		// forward: an older ACK that arrives after a newer one would rewind it,
+		// and the next Fetch would send the newer events again.
+		advance := true
+		if cursor, err := txn.Get(k); err == nil {
+			read, err := cursor.ValueCopy(nil)
+			if err != nil {
+				return err
+			}
+			advance = bytes.Compare(eventID, read) > 0
+		} else if !errors.Is(err, badger.ErrKeyNotFound) {
 			return err
+		}
+
+		if advance {
+			logger.Debug("update read cursor", "key", string(k), "event_id", string(eventID))
+			if err := txn.Set(k, eventID); err != nil {
+				return err
+			}
+		} else {
+			logger.Debug("read cursor is already ahead", "key", string(k), "event_id", string(eventID))
 		}
 		logger.Debug("delete push", "key", string(key))
 		return txn.Delete(key)
