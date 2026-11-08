@@ -3,7 +3,6 @@ package pusher
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/dgraph-io/badger/v4"
@@ -46,8 +45,33 @@ func (s *Service) LastRead(user types.GhostID) ([]byte, error) {
 	return cursorPos, nil
 }
 
+// UpdateLastRead moves the read cursor forward. A position older than the
+// current cursor is ignored: events may be sent out of order across topics,
+// and the cursor must never move backward.
 func (s *Service) UpdateLastRead(user types.GhostID, pos string) error {
-	return dbutil.Save(s.repo.Database(), readPrefix+string(user), []byte(pos))
+	return s.repo.Database().Update(func(txn *badger.Txn) error {
+		return moveCursor(txn, []byte(user), []byte(pos))
+	})
+}
+
+// moveCursor moves the read cursor of user forward to pos. An older pos is
+// ignored.
+func moveCursor(txn *badger.Txn, user, pos []byte) error {
+	key := append([]byte(readPrefix), user...)
+
+	if cursor, err := txn.Get(key); err == nil {
+		read, err := cursor.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		if bytes.Compare(pos, read) <= 0 {
+			return nil
+		}
+	} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		return err
+	}
+
+	return txn.Set(key, pos)
 }
 
 // DeleteLastRead drops the read cursor of the user: the bot calls it when the
@@ -99,35 +123,11 @@ func (s *Service) DeletePushes(user types.GhostID) error {
 	})
 }
 
+// AckProcessing drops the push record of an acknowledged message. The read
+// cursor is moved by a successful send, not by an ACK: a lost or out-of-order
+// ACK must not cause the same event to be sent again.
 func (s *Service) AckProcessing(ackMessage string) {
-	if err := s.repo.Database().Update(func(txn *badger.Txn) error {
-		key := []byte(pushPrefix + ackMessage)
-		item, err := txn.Get(key)
-		if err != nil {
-			if errors.Is(err, badger.ErrKeyNotFound) {
-				return nil // this was an Ack on other message, not news push
-			}
-			return err
-		}
-
-		logger.Debug("push found", "key", string(key))
-
-		val, _ := item.ValueCopy(nil)
-		parts := bytes.Split(val, []byte(":"))
-		if len(parts) != 2 { // ubknown format, ignore
-			return fmt.Errorf("invalid data format, want: %q, got: %s", "eventID:peerID", val)
-		}
-
-		eventID, peerID := parts[0], parts[1]
-		k := append([]byte(readPrefix), peerID...)
-
-		logger.Debug("update read cursor", "key", string(k), "event_id", string(eventID))
-		if err := txn.Set(k, eventID); err != nil {
-			return err
-		}
-		logger.Debug("delete push", "key", string(key))
-		return txn.Delete(key)
-	}); err != nil {
+	if err := dbutil.Delete(s.repo.Database(), pushPrefix+ackMessage); err != nil {
 		logger.Fail("failed to process ack", "error", err)
 	}
 }

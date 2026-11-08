@@ -2,6 +2,8 @@ package news
 
 import (
 	"bytes"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -80,19 +82,17 @@ func (f *fakeSender) SendText(text string, to types.GhostID) (string, error) {
 }
 
 type fakePusher struct {
-	pushedMsgID   string
-	pushedEventID string
-	pushedUser    types.GhostID
-	lastRead      []byte
-}
-
-func (f *fakePusher) TrackPush(msgID, eventID string, user types.GhostID) error {
-	f.pushedMsgID, f.pushedEventID, f.pushedUser = msgID, eventID, user
-	return nil
+	lastRead        []byte
+	updatedEventIDs []string
 }
 
 func (f *fakePusher) LastRead(types.GhostID) ([]byte, error) {
 	return f.lastRead, nil
+}
+
+func (f *fakePusher) UpdateLastRead(_ types.GhostID, pos string) error {
+	f.updatedEventIDs = append(f.updatedEventIDs, pos)
+	return nil
 }
 
 func TestPrefix(t *testing.T) {
@@ -170,8 +170,59 @@ func TestFetchSendsUnreadNews(t *testing.T) {
 	if sender.textTo != "ghost-1" || sender.textText != "plain<br>text" {
 		t.Fatalf("❌ SendText(%q, %q), want (ghost-1, plain<br>text)", sender.textTo, sender.textText)
 	}
-	if pusher.pushedUser != "ghost-1" || pusher.pushedEventID == "" {
-		t.Fatalf("❌ TrackPush user = %q, event = %q, want ghost-1 and a non-empty event ID",
-			pusher.pushedUser, pusher.pushedEventID)
+	if want := []string{"id-1", "id-2"}; !slices.Equal(pusher.updatedEventIDs, want) {
+		t.Fatalf("❌ UpdateLastRead calls = %v, want %v: every sent event must advance the cursor",
+			pusher.updatedEventIDs, want)
+	}
+}
+
+func TestFetchSkipsEventsBeforeCursor(t *testing.T) {
+	t.Parallel()
+
+	events := &fakeEvents{events: []struct {
+		key  []byte
+		id   []byte
+		data []byte
+	}{
+		{key: []byte("news:html:topic:id-1"), id: []byte("id-1"), data: []byte("old")},
+		{key: []byte("news:html:topic:id-3"), id: []byte("id-3"), data: []byte("new")},
+	}}
+
+	sender := &fakeSender{}
+	pusher := &fakePusher{lastRead: []byte("id-2")}
+
+	s := NewService(events, &fakeSubs{topics: [][]byte{[]byte("topic")}}, sender, pusher)
+	s.Fetch("ghost-1")
+
+	// id-1 sorts before the cursor: the event iterator may still yield it after
+	// seeking by the timestamp, but Fetch must not send it again.
+	if sender.htmlText != "new" {
+		t.Fatalf("❌ SendRawHTML(%q), want the event after the cursor", sender.htmlText)
+	}
+	if want := []string{"id-3"}; !slices.Equal(pusher.updatedEventIDs, want) {
+		t.Fatalf("❌ UpdateLastRead calls = %v, want %v", pusher.updatedEventIDs, want)
+	}
+}
+
+func TestFetchDoesNotAdvanceOnSendError(t *testing.T) {
+	t.Parallel()
+
+	events := &fakeEvents{events: []struct {
+		key  []byte
+		id   []byte
+		data []byte
+	}{
+		{key: []byte("news:html:topic:id-1"), id: []byte("id-1"), data: []byte("html")},
+	}}
+
+	sender := &fakeSender{sendError: errors.New("stream failed after the write")}
+	pusher := &fakePusher{}
+
+	s := NewService(events, &fakeSubs{topics: [][]byte{[]byte("topic")}}, sender, pusher)
+	s.Fetch("ghost-1")
+
+	if len(pusher.updatedEventIDs) != 0 {
+		t.Fatalf("❌ UpdateLastRead calls = %v, want none: a failed send must stay unread",
+			pusher.updatedEventIDs)
 	}
 }

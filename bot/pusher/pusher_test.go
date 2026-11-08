@@ -44,9 +44,21 @@ func TestServiceLastReadAndUpdate(t *testing.T) {
 	if !bytes.Equal(got, []byte("cursor-1")) {
 		t.Fatalf("❌ LastRead = %q, want cursor-1", got)
 	}
+
+	// An older position must not rewind the cursor.
+	if err := svc.UpdateLastRead("ghost-1", "cursor-0"); err != nil {
+		t.Fatal("❌", err)
+	}
+	got, err = svc.LastRead("ghost-1")
+	if err != nil {
+		t.Fatal("❌", err)
+	}
+	if !bytes.Equal(got, []byte("cursor-1")) {
+		t.Fatalf("❌ LastRead = %q after an older update, want cursor-1", got)
+	}
 }
 
-func TestServiceAckProcessing(t *testing.T) {
+func TestServiceAckProcessingDoesNotMoveCursor(t *testing.T) {
 	t.Parallel()
 
 	svc := NewService(testRepo{db: newTestDB(t)})
@@ -61,18 +73,36 @@ func TestServiceAckProcessing(t *testing.T) {
 	if err != nil {
 		t.Fatal("❌", err)
 	}
-	if !bytes.Equal(got, []byte("event-1")) {
-		t.Fatalf("❌ LastRead = %q, want event-1", got)
+	if got != nil {
+		t.Fatalf("❌ LastRead = %q after an Ack, want nil: the send moves the cursor, not the Ack", got)
+	}
+}
+
+func TestServiceAckProcessingKeepsTheCursor(t *testing.T) {
+	t.Parallel()
+
+	svc := NewService(testRepo{db: newTestDB(t)})
+
+	const (
+		older  = "1794000000000000001-aaaa"
+		newest = "1794000000000000002-bbbb"
+	)
+
+	if err := svc.UpdateLastRead("ghost-1", newest); err != nil {
+		t.Fatal("❌", err)
+	}
+	if err := svc.TrackPush("msg-old", older, "ghost-1"); err != nil {
+		t.Fatal("❌", err)
 	}
 
-	// The push tracking entry must be gone after the Ack.
-	svc.AckProcessing("msg-1")
-	got, err = svc.LastRead("ghost-1")
+	svc.AckProcessing("msg-old")
+
+	got, err := svc.LastRead("ghost-1")
 	if err != nil {
 		t.Fatal("❌", err)
 	}
-	if !bytes.Equal(got, []byte("event-1")) {
-		t.Fatalf("❌ LastRead after second Ack = %q, want event-1", got)
+	if !bytes.Equal(got, []byte(newest)) {
+		t.Fatalf("❌ LastRead = %q, want %q: an Ack must not move the cursor", got, newest)
 	}
 }
 
@@ -121,15 +151,15 @@ func TestServiceDeletePushesDropsOnlyThePushesOfTheUser(t *testing.T) {
 		t.Fatal("❌", err)
 	}
 
-	// the ack of the dropped push must not move the cursor of the user, while
-	// the push of the other user is still tracked
+	// the ack of a dropped push must not move the cursor of the user, and an
+	// ack in general does not move the cursor anymore
 	svc.AckProcessing("push-1")
 	if got, err := svc.LastRead("ghost-1"); err != nil || got != nil {
 		t.Fatalf("❌ LastRead of the dropped user = %q, %v, want nil, nil", got, err)
 	}
 
 	svc.AckProcessing("push-2")
-	if got, err := svc.LastRead("ghost-2"); err != nil || !bytes.Equal(got, []byte("event-2")) {
-		t.Fatalf("❌ LastRead of the other user = %q, %v, want event-2", got, err)
+	if got, err := svc.LastRead("ghost-2"); err != nil || got != nil {
+		t.Fatalf("❌ LastRead of the other user = %q, %v, want nil, nil", got, err)
 	}
 }

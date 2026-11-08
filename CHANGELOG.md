@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.2] - 2026-11-08
+
+### Changed
+
+- A successful news send moves the per-user read cursor at once; ACKs no
+  longer move it. A lost or out-of-order ACK can no longer make the same
+  event be sent every minute.
+- Events whose ID is not newer than the cursor are skipped even when the
+  event iterator yields them by their timestamp.
+
+## [v0.5.1] - 2026-11-07
+
+### Fixed
+
+- The per-user read cursor only moves forward: an ACK of an older message that
+  arrives after a newer one no longer rewinds it and makes the next fetch send
+  the newer events again.
+- A push is tracked even when the send reports an error, so the ACK of a message
+  that was delivered before the stream failed still advances the read cursor.
+- A fetch already running for a user is skipped, so the minute loop cannot run
+  two deliveries from the same cursor in parallel.
+
 ## [v0.5.0] - 2026-11-07
 
 ### Backward Incompatible Changes

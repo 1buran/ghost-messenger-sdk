@@ -1,6 +1,7 @@
 package news
 
 import (
+	"bytes"
 	"strings"
 	"time"
 
@@ -31,8 +32,8 @@ type Sender interface {
 }
 
 type Pusher interface {
-	TrackPush(msgID, eventID string, user types.GhostID) error
 	LastRead(user types.GhostID) ([]byte, error)
+	UpdateLastRead(user types.GhostID, pos string) error
 }
 
 type Service struct {
@@ -78,7 +79,9 @@ func (s *Service) PublishWithTTL(topic string, content []byte, html bool, ttl ti
 	return s.events.TrackEventWithTTL(s.Prefix(html), topic+":", content, ttl)
 }
 
-// Fetch delivers the user's unread news to them.
+// Fetch delivers the user's unread news to them. A successful send advances the
+// read cursor at once, so the next Fetch never waits for an ACK that may be
+// lost; a send error leaves the event unread and is retried.
 func (s *Service) Fetch(user types.GhostID) {
 	logger.Debug("fetching news", "user", user)
 
@@ -104,33 +107,58 @@ func (s *Service) Fetch(user types.GhostID) {
 		}
 	}
 
+	// pos is the last event this Fetch handled. IterEvents seeks by the
+	// timestamp part of the cursor, so an event with the same timestamp but an
+	// older suffix may still come out; skip it, or it would be sent again on
+	// every Fetch.
+	pos := bytes.Clone(cursorPos)
+
+	move := func(eventID []byte) bool {
+		if err := s.pusher.UpdateLastRead(user, string(eventID)); err != nil {
+			logger.Fail("failed to update read cursor", "user", user, "error", err)
+			return false
+		}
+		pos = bytes.Clone(eventID)
+		return true
+	}
+
 	for _, topic := range topics {
 		topic = append(topic, []byte(":")...)
 		stophtm := stopper(5) // do not spam users: end maximum 5 html messages in minute
 		_ = s.events.IterEvents(htmPrefix, topic, cursorPos, func(eventID []byte, data []byte) bool {
+			if bytes.Compare(eventID, pos) <= 0 {
+				return true
+			}
+
 			logger.Debug("iterating", "event_id", string(eventID))
 			safeText := htmlpart.ForceOneLine(data)
-			msgID, err := s.sender.SendRawHTML(string(safeText), user)
+			_, err := s.sender.SendRawHTML(string(safeText), user)
 			if err != nil {
 				logger.Fail("failed to send news", "user", user, "error", err)
 				return false
 			}
-			if err := s.pusher.TrackPush(msgID, string(eventID), user); err != nil {
-				logger.Fail("failed to track push", "user", user, "error", err)
+
+			if !move(eventID) {
+				return false
 			}
 			return stophtm()
 		})
 
 		stoptxt := stopper(5) // do not spam users: end maximum 5 text messages in minute
 		_ = s.events.IterEvents(txtPrefix, topic, cursorPos, func(eventID []byte, data []byte) bool {
+			if bytes.Compare(eventID, pos) <= 0 {
+				return true
+			}
+
 			safeText := strings.ReplaceAll(string(data), "\n", "<br>")
-			msgID, err := s.sender.SendText(safeText, user)
+			_, err := s.sender.SendText(safeText, user)
 			if err != nil {
 				logger.Fail("failed to send news", "user", user, "error", err)
 				return false
 			}
-			if err := s.pusher.TrackPush(msgID, string(eventID), user); err != nil {
-				logger.Fail("failed to track push", "user", user, "error", err)
+
+			if !move(eventID) {
+				return false
 			}
 			return stoptxt()
 		})
