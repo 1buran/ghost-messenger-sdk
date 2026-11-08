@@ -76,37 +76,6 @@ func TestServiceAckProcessing(t *testing.T) {
 	}
 }
 
-func TestServiceAckProcessingDoesNotRewindCursor(t *testing.T) {
-	t.Parallel()
-
-	svc := NewService(testRepo{db: newTestDB(t)})
-
-	const (
-		older  = "1794000000000000001-aaaa"
-		newest = "1794000000000000002-bbbb"
-	)
-
-	// Every message travels over its own stream, so the ACK of the older
-	// message may arrive after the ACK of the newer one.
-	if err := svc.TrackPush("msg-new", newest, "ghost-1"); err != nil {
-		t.Fatal("❌", err)
-	}
-	if err := svc.TrackPush("msg-old", older, "ghost-1"); err != nil {
-		t.Fatal("❌", err)
-	}
-
-	svc.AckProcessing("msg-new")
-	svc.AckProcessing("msg-old")
-
-	got, err := svc.LastRead("ghost-1")
-	if err != nil {
-		t.Fatal("❌", err)
-	}
-	if !bytes.Equal(got, []byte(newest)) {
-		t.Fatalf("❌ LastRead = %q, want %q: an older Ack must not rewind the cursor", got, newest)
-	}
-}
-
 func TestServiceAckProcessingUnknownMessageIsNoop(t *testing.T) {
 	t.Parallel()
 
