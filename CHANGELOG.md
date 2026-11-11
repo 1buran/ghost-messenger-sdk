@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.3] - 2026-11-11
+
+### Changed
+
+- The required core version is now v0.21.0.
+
+### Fixed
+
+- The bot notifier implements the reaction callbacks added in core v0.20, so
+  the SDK builds against the current core again.
+
 ## [v0.5.2] - 2026-11-08
 
 ### Changed

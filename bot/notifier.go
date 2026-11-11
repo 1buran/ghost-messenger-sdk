@@ -28,6 +28,14 @@ func (sendEvents) NotifySendForward(msgID, note string, inner *protocol.GhostMes
 	logger.Debug("forward sent", "id", msgID, "note", note, "inner", inner.GetId(), "to", to, "alias", alias)
 }
 
+func (sendEvents) NotifyReaction(messageID, from, code string) {
+	logger.Debug("reaction event", "id", messageID, "from", from, "code", code)
+}
+
+func (sendEvents) NotifyReactionDelete(messageID, from string) {
+	logger.Debug("reaction deleted", "id", messageID, "from", from)
+}
+
 func (sendEvents) NotifyFailed(msgID string) {
 	logger.Debug("message send failed", "id", msgID)
 }
