@@ -107,7 +107,8 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	}
 
 	b.p2p = node.NewP2PChannel(b.h, privKey)
-	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{}, nil)
+	// The bot's chat service keeps no message store and transfers no files.
+	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{}, nil, nil)
 
 	// basic commands:
 	handlers := handlers.NewHandlers()

@@ -2,8 +2,8 @@ filippo.io/bigmod v0.1.1-0.20260103110540-f8a47775ebe5 h1:JA0fFr+kxpqTdxR9LOBiTW
 filippo.io/bigmod v0.1.1-0.20260103110540-f8a47775ebe5/go.mod h1:OjOXDNlClLblvXdwgFFOQFJEocLhhtai8vGLy0JCZlI=
 filippo.io/keygen v1.0.0 h1:u0/Fhxlgz3uPv+XxhfgTq3BJt5VesIPM5ue/OuG7qjQ=
 filippo.io/keygen v1.0.0/go.mod h1:9nnw1SlYHYuPSo/3wjQzNjSbeHlq2NsKo5iEtfJPWP0=
-github.com/1buran/ghost-messenger v0.21.0 h1:loJK1ArH3kzTToWz0rkQ50awqZvEfIMPxIZo9zWAUrY=
-github.com/1buran/ghost-messenger v0.21.0/go.mod h1:cmhlLQM1HRRHvzl0zBruTQ54qtOItWwlOnJsMSCo/MQ=
+github.com/1buran/ghost-messenger v0.28.0 h1:PIfq1dRFEUy2R+FXOvbteRjuBiElIeFjZo7InGEzSGM=
+github.com/1buran/ghost-messenger v0.28.0/go.mod h1:cmhlLQM1HRRHvzl0zBruTQ54qtOItWwlOnJsMSCo/MQ=
 github.com/aymerick/douceur v0.2.0 h1:Mv+mAeH1Q+n9Fr+oyamOlAkUNPWPlA8PPGR0QAaYuPk=
 github.com/aymerick/douceur v0.2.0/go.mod h1:wlT5vV2O3h55X9m7iVYN0TBM0NH/MmbLnd30/FjWUq4=
 github.com/benbjohnson/clock v1.3.5 h1:VvXlSJBzZpA/zum6Sj74hxwYI2DIxRWuNIoXAzHZz5o=

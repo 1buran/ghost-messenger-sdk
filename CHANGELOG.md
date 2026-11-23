@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.4] - 2026-11-23
+
+### Changed
+
+- The required core version is now v0.28.0; the bot notifier implements the
+  file, delete and edit callbacks of the core chat service. File transfer is not
+  exposed by the SDK yet.
+
 ## [v0.5.3] - 2026-11-11
 
 ### Changed
