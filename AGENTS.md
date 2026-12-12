@@ -32,9 +32,12 @@ messenger core.
   `logging.go` is the logger of a bot: `NewLogger` and `SetLogLevel` wrap the
   core's logging, so that a bot does not import the core for one.
 - `bot/` — the bot runtime: the command registry, message-type replies,
-  text/HTML/ack senders, the manifest, greetings and the run loop; `message.go`
-  aliases the message of the protocol as `GhostMessage`, `GhostMessageType` and
-  the `GhostMessage*` constants.
+  text/HTML/ack senders, the manifest, greetings, device-certificate
+  verification and the run loop; `message.go` aliases the message of the protocol
+  as `GhostMessage`, `GhostMessageType` and the `GhostMessage*` constants.
+- `bot/devices.go` — the bot's self-issued device certificate, the
+  cert-on-demand verification of client senders and the account device lists
+  that block revoked devices.
 - `bot/handlers/` — the command and message-type registry (`Set`,
   `SetReplyOn`, `Regex`, `Get`); no I/O.
 - `bot/news/` — publish topic news and deliver it to subscribers.

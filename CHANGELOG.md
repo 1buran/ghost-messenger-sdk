@@ -10,8 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Backward Incompatible Changes
 
 - The required core version is now v0.32.0. `sdk.Roster.Add` takes the explicit
-  account ID and the contact node, and the roster exposes `PeerIDs` for the chat
-  service.
+  account ID and the contact node; the roster exposes `PeerIDs`, `AccountPub`
+  and `PinAccount` instead of the v1-only `PeerAddressMatch`; the store exposes
+  the device-certificate and device-list storage.
+- The bot accepts only v2 senders: a message without a valid device certificate
+  is dropped.
+
+### Added
+
+- The bot verifies the device certificate of a sender on demand, serves its own
+  self-issued certificate, and applies signed account device lists, blocking a
+  device removed from its account.
 
 ### Changed
 

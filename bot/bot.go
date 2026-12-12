@@ -23,6 +23,8 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 
 	"github.com/1buran/ghost-messenger/chat"
+	"github.com/1buran/ghost-messenger/devicelist"
+	"github.com/1buran/ghost-messenger/domain"
 	"github.com/1buran/ghost-messenger/logging"
 	"github.com/1buran/ghost-messenger/node"
 	"github.com/1buran/ghost-messenger/protocol"
@@ -72,6 +74,13 @@ type Bot struct {
 	// stranger).
 	p2p node.P2PChannel
 
+	// auth verifies the device behind an incoming message and serves the bot
+	// certificate to clients.
+	auth *deviceAuth
+
+	// deviceList applies the signed account device lists of saved contacts.
+	deviceList *devicelist.Model
+
 	known    *regexp.Regexp
 	handlers *handlers.Handlers
 
@@ -107,10 +116,16 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	}
 
 	b.p2p = node.NewP2PChannel(b.h, privKey)
+	if b.auth, err = newDeviceAuth(privKey, b.h, b.store, b.roster); err != nil {
+		return nil, err
+	}
 	// The bot's chat service keeps no message store and transfers no files, so
 	// it has no msglog creator: the acks it sends stay plain control messages.
 	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{},
 		nil, nil, types.PeerID(b.h.ID().String()), nil)
+	if b.deviceList, err = devicelist.NewModel(b.roster, b.store, b.im); err != nil {
+		return nil, err
+	}
 
 	// basic commands:
 	handlers := handlers.NewHandlers()
@@ -215,9 +230,28 @@ func (b *Bot) handleStream(s network.Stream) {
 	defer func() { _ = s.Close() }()
 
 	peerID := s.Conn().RemotePeer()
-	msg, err := protocol.Read(protocol.IdleReader(s), peerID, b.roster.PeerAddressMatch)
+	in, err := protocol.ReadEnvelope(protocol.IdleReader(s), peerID)
 	if err != nil {
 		logger.Fail("failed to read message from stream", "error", err)
+		return
+	}
+	msg := in.Message
+	if !domain.IsUUID(msg.GetId()) || msg.GetSenderId() == "" {
+		logger.Fail("malformed packet", "peer", peerID)
+		return
+	}
+	if err := b.auth.verify(in); err != nil {
+		logger.Warn("failed to verify the sender device", "peer", peerID, "error", err)
+		return
+	}
+
+	// The device list model verifies the signature against the pinned account
+	// key, stores the certificates, blocks the removed devices and acknowledges
+	// the message itself. The bot has no dispatcher, so the effect runs inline.
+	if msg.GetType() == protocol.GhostMessage_DEVICE_LIST {
+		if effect := b.deviceList.Update(in); effect != nil {
+			effect()
+		}
 		return
 	}
 
@@ -374,6 +408,7 @@ func (b *Bot) Database() *badger.DB { return b.store.Database() }
 func (b *Bot) RunForever(ctx context.Context) {
 	b.h.SetStreamHandler(protocol.BotProtocolID, b.handleStream)
 	b.h.SetStreamHandler(protocol.ChatStreamID, b.handleStream)
+	b.h.SetStreamHandler(protocol.DeviceControlStreamID, b.auth.handle)
 
 	b.kdht, b.rt = node.Announce(ctx, b.h)
 	// todo: Announce may return nil rt on DHT init failure; nil-check before

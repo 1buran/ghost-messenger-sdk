@@ -14,6 +14,7 @@ import (
 	"github.com/1buran/ghost-messenger/contacts"
 	"github.com/1buran/ghost-messenger/logging"
 	"github.com/1buran/ghost-messenger/node"
+	"github.com/1buran/ghost-messenger/protocol"
 	"github.com/1buran/ghost-messenger/storage"
 	"github.com/1buran/ghost-messenger/storage/events"
 	"github.com/1buran/ghost-messenger/storage/migrations"
@@ -27,6 +28,19 @@ type Store interface {
 	TrackEvent(prefix, tag string, data []byte) (id string, err error)
 	TrackEventWithTTL(prefix, tag string, data []byte, ttl time.Duration) (id string, err error)
 	IterEvents(prefix, tag, afterID []byte, fn events.IterFunc) error
+
+	// device certificates and account device lists of the v2 peers
+	SaveDevice(id types.PeerID, cert *protocol.GhostDeviceCert) error
+	LoadDevice(id types.PeerID) (*protocol.GhostDeviceCert, bool, error)
+	LoadDevices(fn func(id types.PeerID, cert *protocol.GhostDeviceCert) bool) error
+	DeleteDevice(id types.PeerID) error
+	BlockDevice(id types.PeerID) error
+	DeviceBlocked(id types.PeerID) (bool, error)
+	DeviceListVersion(account types.GhostID) (uint64, error)
+	SaveDeviceListVersion(account types.GhostID, version uint64) error
+
+	// SaveRuntime stores a small runtime marker next to the data.
+	SaveRuntime(key string, value []byte) error
 }
 
 // Roster is the contacts surface exposed to SDK consumers.
@@ -34,7 +48,12 @@ type Roster interface {
 	PeerID(id types.GhostID) types.PeerID
 	PeerIDs(id types.GhostID) ([]types.PeerID, error)
 	Alias(id types.GhostID) string
-	PeerAddressMatch(peerID peer.ID, rawGhostID string) bool
+	// AccountPub returns the pinned account key of the contact.
+	AccountPub(id types.GhostID) ([]byte, bool, error)
+	// PinAccount stores the account key a v2 contact is bound to.
+	PinAccount(id types.GhostID, pub []byte) error
+	// Add saves node under the explicit account ID. Pin the account key first
+	// for a v2 contact: otherwise the node key becomes the account key.
 	Add(id types.GhostID, node types.PeerID, bot bool) error
 	All() iter.Seq[contacts.Contact]
 	Delete(id types.GhostID) error

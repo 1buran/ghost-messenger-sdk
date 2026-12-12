@@ -156,13 +156,22 @@ registered for `TEXT`, and the bot acknowledges that after it too.
 A client adds the bot through the MEET handshake: the bot answers every
 `MEET_REQUEST` with `MEET_ACK` and `MEET_ACCEPT` carrying its name, so the client
 can store the bot as a contact. The handshake alone does not add the client to
-the bot roster. The client then sends `/start`; the bot records the peer the
-message came from right before the `/start` handler runs, because the GhostID of
-a client the bot has not saved has no peer address and the manifest would have
-nowhere to go. Only `/start` joins the roster — a client keeps every peer it
-meets because otherwise it has nobody to write to, while a bot would collect
-strangers. `/start` and `/update` announce the current bot name with
-`MEET_UPDATE` before the manifest.
+the bot roster. The client then sends `/start`; the bot records the sender
+account and the node the message came from right before the `/start` handler
+runs, because the GhostID of a client the bot has not saved has no peer address
+and the manifest would have nowhere to go. Only `/start` joins the roster — a
+client keeps every peer it meets because otherwise it has nobody to write to,
+while a bot would collect strangers. `/start` and `/update` announce the current
+bot name with `MEET_UPDATE` before the manifest.
+
+Messages are read as v2 envelopes: the bot requests the sender's device
+certificate over `/ghost/device/1.0.0`, verifies it against the transport peer
+and the claimed account, and pins the account key on first use. A sender that
+cannot present a valid certificate is dropped before a command runs. Signed
+account device lists are applied too: a device that leaves the list is blocked
+permanently and its certificate is removed. The bot has no separate account key
+— its node key signs a self-issued device certificate, so its GhostID stays the
+same and clients verify its replies the same way.
 
 A text, HTML or image message of a user the bot has saved is answered with an
 acknowledgement, so the sender sees the delivery — a recognized command after

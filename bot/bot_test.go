@@ -13,10 +13,12 @@ import (
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 
+	"github.com/1buran/ghost-messenger/devicelist"
 	"github.com/1buran/ghost-messenger/domain"
+	"github.com/1buran/ghost-messenger/identity"
 	"github.com/1buran/ghost-messenger/node"
+	"github.com/1buran/ghost-messenger/node/device"
 	"github.com/1buran/ghost-messenger/protocol"
-	"github.com/1buran/ghost-messenger/storage/peers"
 	"github.com/1buran/ghost-messenger/types"
 )
 
@@ -37,6 +39,7 @@ func newTestBot(t *testing.T, name string) *Bot {
 
 	b.h.SetStreamHandler(protocol.BotProtocolID, b.handleStream)
 	b.h.SetStreamHandler(protocol.ChatStreamID, b.handleStream)
+	b.h.SetStreamHandler(protocol.DeviceControlStreamID, b.auth.handle)
 
 	return b
 }
@@ -44,9 +47,12 @@ func newTestBot(t *testing.T, name string) *Bot {
 // testClient is a peer that talks to a bot: it has its own identity, sends text
 // messages and records the answers of the bot.
 type testClient struct {
-	host host.Host
-	priv crypto.PrivKey
-	id   types.GhostID
+	host    host.Host
+	priv    crypto.PrivKey
+	id      types.GhostID
+	account crypto.PrivKey
+	cert    *protocol.GhostDeviceCert
+	control *device.Service
 
 	received chan *protocol.GhostMessage
 	errs     chan error
@@ -55,9 +61,23 @@ type testClient struct {
 func newTestClient(t *testing.T) *testClient {
 	t.Helper()
 
+	accountPriv, _, err := crypto.GenerateKeyPair(crypto.Ed25519, 0)
+	if err != nil {
+		t.Fatalf("❌ failed to generate the client account key: %v", err)
+	}
+	return newTestClientFor(t, accountPriv)
+}
+
+// newTestClientFor creates another device of the given account, so a test can
+// model a multi-device account. The account key is separate from the device
+// key, so the account ID differs from the GhostID the transport peer would
+// derive: the bot must verify the device certificate of the sender.
+func newTestClientFor(t *testing.T, accountPriv crypto.PrivKey) *testClient {
+	t.Helper()
+
 	priv, _, err := crypto.GenerateKeyPair(crypto.Ed25519, 0)
 	if err != nil {
-		t.Fatalf("❌ failed to generate the client key: %v", err)
+		t.Fatalf("❌ failed to generate the client device key: %v", err)
 	}
 
 	h, err := node.NewHost(priv, false)
@@ -66,10 +86,28 @@ func newTestClient(t *testing.T) *testClient {
 	}
 	t.Cleanup(func() { _ = h.Close() })
 
+	accountID, err := identity.AccountID(accountPriv.GetPublic())
+	if err != nil {
+		t.Fatalf("❌ failed to derive the client account id: %v", err)
+	}
+
+	cert, err := identity.IssueCert(accountPriv, priv.GetPublic(), "test", false, time.Now())
+	if err != nil {
+		t.Fatalf("❌ failed to issue the client device cert: %v", err)
+	}
+	control, err := device.NewService(h, cert)
+	if err != nil {
+		t.Fatalf("❌ failed to create the client device service: %v", err)
+	}
+	h.SetStreamHandler(protocol.DeviceControlStreamID, control.Handle)
+
 	c := &testClient{
 		host:     h,
 		priv:     priv,
-		id:       peers.EncryptPeerID(types.PeerID(h.ID().String())),
+		id:       accountID,
+		account:  accountPriv,
+		cert:     cert,
+		control:  control,
 		received: make(chan *protocol.GhostMessage, 8),
 		errs:     make(chan error, 8),
 	}
@@ -128,6 +166,28 @@ func (c *testClient) sendAck(t *testing.T, b *Bot, msgID string) *protocol.Ghost
 	t.Helper()
 
 	msg := protocol.NewTextMessage(c.id, protocol.GhostMessage_ACK, msgID)
+	c.send(t, b, msg)
+	return msg
+}
+
+// sendDeviceList issues an account-signed device list and sends it to the bot.
+func (c *testClient) sendDeviceList(
+	t *testing.T,
+	b *Bot,
+	version uint64,
+	certs ...*protocol.GhostDeviceCert,
+) *protocol.GhostMessage {
+	t.Helper()
+
+	list, err := devicelist.IssueDeviceList(c.account, certs, version)
+	if err != nil {
+		t.Fatalf("❌ failed to issue the device list: %v", err)
+	}
+	payload, err := proto.Marshal(list)
+	if err != nil {
+		t.Fatalf("❌ failed to marshal the device list: %v", err)
+	}
+	msg := protocol.NewBlobMessage(c.id, protocol.GhostMessage_DEVICE_LIST, payload, "")
 	c.send(t, b, msg)
 	return msg
 }
@@ -585,4 +645,149 @@ func TestHelloOfAStrangerIsThrottled(t *testing.T) {
 	if greetings != 1 {
 		t.Fatalf("❌ the bot greeted the stranger %d times, want 1", greetings)
 	}
+}
+
+// TestSenderWithoutDeviceCertIsRejected covers the v2 requirement: a message
+// from a peer that cannot present a device certificate is dropped before the
+// command runs or the roster changes.
+func TestSenderWithoutDeviceCertIsRejected(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.host.RemoveStreamHandler(protocol.DeviceControlStreamID)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+
+	if sent := c.collect(t, 500*time.Millisecond); len(sent) != 0 {
+		t.Fatalf("❌ the bot answered an uncertified sender with %s, want nothing", sent[0].GetType())
+	}
+	if ids := rosterIDs(b); len(ids) != 0 {
+		t.Fatalf("❌ the roster is %q, want it empty: the sender is not verified", ids)
+	}
+}
+
+// TestForgedSenderIDIsRejected covers the account binding: the certificate of
+// the client names another account, so a sender ID derived from the transport
+// peer is rejected even though the envelope signature is valid.
+func TestForgedSenderIDIsRejected(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	forged := types.ShortID(types.PeerID(c.host.ID().String()))
+	c.send(t, b, protocol.NewTextMessage(forged, protocol.GhostMessage_TEXT, "/start"))
+
+	if sent := c.collect(t, 500*time.Millisecond); len(sent) != 0 {
+		t.Fatalf("❌ the bot answered a forged sender with %s, want nothing", sent[0].GetType())
+	}
+	if ids := rosterIDs(b); len(ids) != 0 {
+		t.Fatalf("❌ the roster is %q, want it empty: the account does not match the cert", ids)
+	}
+}
+
+// TestDeviceCertIsReused covers the certificate cache: once the device is
+// verified, the next message needs no control request.
+func TestDeviceCertIsReused(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	start := c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitForAck(t, start.GetId())
+
+	c.host.RemoveStreamHandler(protocol.DeviceControlStreamID)
+
+	sent := c.sendText(t, b, "hello")
+	c.waitForAck(t, sent.GetId())
+}
+
+// TestDeviceCertIsLoadedFromStorage covers the persisted certificate: an empty
+// memory cache must verify the next message from the store without another
+// control request.
+func TestDeviceCertIsLoadedFromStorage(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	start := c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitForAck(t, start.GetId())
+
+	b.auth.entries = identity.NewRepo()
+	c.host.RemoveStreamHandler(protocol.DeviceControlStreamID)
+
+	sent := c.sendText(t, b, "hello")
+	c.waitForAck(t, sent.GetId())
+}
+
+// TestBotServesItsDeviceCert covers the other direction of the v2 exchange: a
+// client can fetch the bot certificate and verify that it belongs to the bot
+// node and the same account ID the bot signs messages with.
+func TestBotServesItsDeviceCert(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	deviceID := types.PeerID(b.h.ID().String())
+	cert, err := c.control.Request(t.Context(), deviceID, b.id)
+	if err != nil {
+		t.Fatalf("❌ failed to request the bot device cert: %v", err)
+	}
+	entry, err := identity.VerifyCert(cert)
+	if err != nil {
+		t.Fatalf("❌ the bot device cert is invalid: %v", err)
+	}
+	if entry.AccountID != b.id {
+		t.Fatalf("❌ the cert account is %q, want %q", entry.AccountID, b.id)
+	}
+	if entry.DeviceID != deviceID {
+		t.Fatalf("❌ the cert device is %q, want %q", entry.DeviceID, deviceID)
+	}
+}
+
+// TestRevokedDeviceIsRejected covers the account device list: the bot applies
+// the signed list, blocks the device that disappeared from it, and rejects that
+// device even though the account is a saved contact.
+func TestRevokedDeviceIsRejected(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	start := c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitForAck(t, start.GetId())
+
+	revoked := newTestClientFor(t, c.account)
+	revokedID := types.PeerID(revoked.host.ID().String())
+
+	first := c.sendDeviceList(t, b, 1, c.cert, revoked.cert)
+	c.waitForAck(t, first.GetId())
+	if _, ok, err := b.store.LoadDevice(revokedID); err != nil || !ok {
+		t.Fatalf("❌ the bot did not store the listed device: ok=%v, err=%v", ok, err)
+	}
+
+	second := c.sendDeviceList(t, b, 2, c.cert)
+	c.waitForAck(t, second.GetId())
+
+	blocked, err := b.store.DeviceBlocked(revokedID)
+	if err != nil {
+		t.Fatalf("❌ failed to read the device block: %v", err)
+	}
+	if !blocked {
+		t.Fatalf("❌ the device %q is not blocked after it left the list", revokedID)
+	}
+	if _, ok, err := b.store.LoadDevice(revokedID); err != nil || ok {
+		t.Fatalf("❌ the revoked certificate is still stored: ok=%v, err=%v", ok, err)
+	}
+
+	revoked.connect(t, b)
+	revoked.sendText(t, b, "hello")
+	if sent := revoked.collect(t, 500*time.Millisecond); len(sent) != 0 {
+		t.Fatalf("❌ the bot answered the revoked device with %s", sent[0].GetType())
+	}
+
+	// the device that stayed in the list is still authorized
+	sent := c.sendText(t, b, "hello")
+	c.waitForAck(t, sent.GetId())
 }
