@@ -746,6 +746,29 @@ func TestBotServesItsDeviceCert(t *testing.T) {
 	}
 }
 
+// TestInviteLink covers the shareable contact link: it is a v2 invite for the
+// bot account, reachable through the bot node, and carries the bot name.
+func TestInviteLink(t *testing.T) {
+	b := newTestBot(t, "Rutor")
+
+	invite, err := identity.ParseInviteLink(b.InviteLink())
+	if err != nil {
+		t.Fatalf("❌ failed to parse the invite link: %v", err)
+	}
+	if invite.Version != 2 {
+		t.Fatalf("❌ invite version = %d, want 2", invite.Version)
+	}
+	if invite.AccountID != b.id {
+		t.Fatalf("❌ invite account = %q, want %q", invite.AccountID, b.id)
+	}
+	if invite.Node != types.PeerID(b.h.ID().String()) {
+		t.Fatalf("❌ invite node = %q, want %q", invite.Node, b.h.ID())
+	}
+	if invite.Alias != "Rutor" {
+		t.Fatalf("❌ invite alias = %q, want %q", invite.Alias, "Rutor")
+	}
+}
+
 // TestRevokedDeviceIsRejected covers the account device list: the bot applies
 // the signed list, blocks the device that disappeared from it, and rejects that
 // device even though the account is a saved contact.

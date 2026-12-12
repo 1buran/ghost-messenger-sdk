@@ -25,6 +25,7 @@ import (
 	"github.com/1buran/ghost-messenger/chat"
 	"github.com/1buran/ghost-messenger/devicelist"
 	"github.com/1buran/ghost-messenger/domain"
+	"github.com/1buran/ghost-messenger/identity"
 	"github.com/1buran/ghost-messenger/logging"
 	"github.com/1buran/ghost-messenger/node"
 	"github.com/1buran/ghost-messenger/protocol"
@@ -59,10 +60,15 @@ var logger = logging.New("bot")
 var Policy = bluemonday.StrictPolicy()
 
 type Bot struct {
-	id     types.GhostID
-	name   string
-	room   string
-	h      host.Host
+	id   types.GhostID
+	name string
+	room string
+	h    host.Host
+
+	// accountPub is the public key that signs the bot identity. The bot has no
+	// separate account key: its node key is both the account and the device key.
+	accountPub []byte
+
 	roster sdk.Roster
 	store  sdk.Store
 	im     chat.Service
@@ -113,6 +119,9 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	var privKey crypto.PrivKey
 	if b.id, privKey, b.h, b.roster, b.store, err = sdk.Init(ctx, storagePath); err != nil {
 		return nil, err
+	}
+	if b.accountPub, err = crypto.MarshalPublicKey(privKey.GetPublic()); err != nil {
+		return nil, fmt.Errorf("failed to marshal the bot account key: %w", err)
 	}
 
 	b.p2p = node.NewP2PChannel(b.h, privKey)
@@ -404,6 +413,12 @@ func (b *Bot) joinOnStart(command string, ghostID types.GhostID, peerID peer.ID)
 // Database returns the underlying BadgerDB storage.
 // Use it for bot needs: task queues, scraped site results, etc.
 func (b *Bot) Database() *badger.DB { return b.store.Database() }
+
+// InviteLink returns a shareable ghost://add link for the bot. The link carries
+// the bot account ID, its account public key and the node clients can reach.
+func (b *Bot) InviteLink() string {
+	return identity.AccountInvite(b.id, b.accountPub, types.PeerID(b.h.ID().String()), b.name)
+}
 
 func (b *Bot) RunForever(ctx context.Context) {
 	b.h.SetStreamHandler(protocol.BotProtocolID, b.handleStream)

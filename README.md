@@ -164,6 +164,10 @@ client keeps every peer it meets because otherwise it has nobody to write to,
 while a bot would collect strangers. `/start` and `/update` announce the current
 bot name with `MEET_UPDATE` before the manifest.
 
+`InviteLink` returns the same contact as a shareable `ghost://add` link, so a
+bot can print it at startup and a client can add the bot without finding it in
+the global room.
+
 Messages are read as v2 envelopes: the bot requests the sender's device
 certificate over `/ghost/device/1.0.0`, verifies it against the transport peer
 and the claimed account, and pins the account key on first use. A sender that
