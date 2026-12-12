@@ -12,9 +12,11 @@ func (b *Bot) SendMessage(msg string, to types.GhostID) (string, error) {
 	return b.im.SendText(msg, to)
 }
 
-// SendAck sends an acknowledgment for the message.
+// SendAck sends an acknowledgment for the message. The ack goes to the stored
+// node of the contact; the stream handler acknowledges to the transport peer
+// that actually delivered the message.
 func (b *Bot) SendAck(msgID string, to types.GhostID) error {
-	return b.im.SendAck(msgID, to)
+	return b.im.SendAck(msgID, b.roster.PeerID(to), to)
 }
 
 // SendHTML sends an HTML message to the contact.

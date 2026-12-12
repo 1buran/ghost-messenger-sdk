@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Backward Incompatible Changes
+
+- The required core version is now v0.32.0. `sdk.Roster.Add` takes the explicit
+  account ID and the contact node, and the roster exposes `PeerIDs` for the chat
+  service.
+
+### Changed
+
+- The bot acknowledges a message through the transport peer that delivered it;
+  `SendAck` keeps its public signature and resolves the stored contact node.
+
 ## [v0.5.4] - 2026-11-23
 
 ### Changed

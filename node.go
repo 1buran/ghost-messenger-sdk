@@ -32,9 +32,10 @@ type Store interface {
 // Roster is the contacts surface exposed to SDK consumers.
 type Roster interface {
 	PeerID(id types.GhostID) types.PeerID
+	PeerIDs(id types.GhostID) ([]types.PeerID, error)
 	Alias(id types.GhostID) string
 	PeerAddressMatch(peerID peer.ID, rawGhostID string) bool
-	Add(id types.PeerID, bot bool) error
+	Add(id types.GhostID, node types.PeerID, bot bool) error
 	All() iter.Seq[contacts.Contact]
 	Delete(id types.GhostID) error
 	Saved(id types.GhostID) bool
@@ -51,7 +52,8 @@ var (
 var logger = logging.New("init")
 
 func Init(ctx context.Context, storagePath string) (types.GhostID, crypto.PrivKey, host.Host, Roster, Store, error) {
-	st, err := storage.InitStore(ctx, storagePath)
+	// A bot has no UI or history subscribers, so it passes no msglog observer.
+	st, err := storage.InitStore(ctx, storagePath, nil)
 	if err != nil {
 		return "", nil, nil, nil, nil, err
 	}
@@ -73,6 +75,10 @@ func Init(ctx context.Context, storagePath string) (types.GhostID, crypto.PrivKe
 
 	id := st.GhostID(types.PeerID(rid.String()))
 	roster := contacts.NewService(st)
+	roster.SetSelf(id)
+	if err := roster.EnsureStates(); err != nil {
+		logger.Warn("failed to bootstrap contact sync states", "error", err)
+	}
 
 	logger.Success("roster service initialized")
 

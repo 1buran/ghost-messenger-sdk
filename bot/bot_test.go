@@ -35,8 +35,8 @@ func newTestBot(t *testing.T, name string) *Bot {
 		_ = b.store.Close()
 	})
 
-	b.h.SetStreamHandler(protocol.BotID, b.handleStream)
-	b.h.SetStreamHandler(protocol.StreamID, b.handleStream)
+	b.h.SetStreamHandler(protocol.BotProtocolID, b.handleStream)
+	b.h.SetStreamHandler(protocol.ChatStreamID, b.handleStream)
 
 	return b
 }
@@ -75,7 +75,7 @@ func newTestClient(t *testing.T) *testClient {
 	}
 
 	// the client accepts any sender: it is the bot that is under test here.
-	h.SetStreamHandler(protocol.StreamID, func(s network.Stream) {
+	h.SetStreamHandler(protocol.ChatStreamID, func(s network.Stream) {
 		defer func() { _ = s.Close() }()
 
 		msg, err := protocol.Read(protocol.IdleReader(s), s.Conn().RemotePeer(),

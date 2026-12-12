@@ -107,8 +107,10 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	}
 
 	b.p2p = node.NewP2PChannel(b.h, privKey)
-	// The bot's chat service keeps no message store and transfers no files.
-	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{}, nil, nil)
+	// The bot's chat service keeps no message store and transfers no files, so
+	// it has no msglog creator: the acks it sends stay plain control messages.
+	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{},
+		nil, nil, types.PeerID(b.h.ID().String()), nil)
 
 	// basic commands:
 	handlers := handlers.NewHandlers()
@@ -257,7 +259,7 @@ func (b *Bot) handleStream(s network.Stream) {
 
 	if cmd := b.handlers.Get(matched); cmd != nil {
 		cmd(msg) // command is known, run cmd handler
-		b.acknowledge(msg, ghostID)
+		b.acknowledge(msg, ghostID, peerID)
 		return
 	}
 
@@ -271,7 +273,7 @@ func (b *Bot) handleStream(s network.Stream) {
 	// the message was delivered. The service messages drive the UI of the sender
 	// and need no delivery confirmation.
 	if contentType(msg.GetType()) {
-		b.acknowledge(msg, ghostID)
+		b.acknowledge(msg, ghostID, peerID)
 	}
 }
 
@@ -289,10 +291,12 @@ func (b *Bot) sendHello(ghostID types.GhostID, peerID peer.ID) {
 	b.sendToPeer(peerID, b.hello)
 }
 
-// acknowledge confirms the delivery of a message of a saved user. A failure is
-// logged: the message itself is already handled.
-func (b *Bot) acknowledge(msg *protocol.GhostMessage, ghostID types.GhostID) {
-	if err := b.SendAck(msg.GetId(), ghostID); err != nil {
+// acknowledge confirms the delivery of a message of a saved user. The answer
+// goes to the transport peer that delivered the message, not to the stored
+// node of the contact. A failure is logged: the message itself is already
+// handled.
+func (b *Bot) acknowledge(msg *protocol.GhostMessage, ghostID types.GhostID, peerID peer.ID) {
+	if err := b.im.SendAck(msg.GetId(), types.PeerID(peerID.String()), ghostID); err != nil {
 		logger.Fail("failed to acknowledge the message", "error", err)
 	}
 }
@@ -354,13 +358,13 @@ func (b *Bot) sendToPeer(peerID peer.ID, text string) {
 // send the manifest. Only /start joins the roster — a client stores every peer
 // it meets because otherwise it has nobody to write to, while a bot would
 // collect strangers — and /stop drops the contact with the rest of its data
-// again. The address comes from the stream: the peer ID a message claims to
-// come from is not trustworthy.
+// again. The node comes from the stream, and the account ID is the one
+// protocol.Read has matched against that node.
 func (b *Bot) joinOnStart(command string, ghostID types.GhostID, peerID peer.ID) error {
 	if command != startCommand || b.roster.Saved(ghostID) {
 		return nil
 	}
-	return b.roster.Add(types.PeerID(peerID.String()), false)
+	return b.roster.Add(ghostID, types.PeerID(peerID.String()), false)
 }
 
 // Database returns the underlying BadgerDB storage.
@@ -368,8 +372,8 @@ func (b *Bot) joinOnStart(command string, ghostID types.GhostID, peerID peer.ID)
 func (b *Bot) Database() *badger.DB { return b.store.Database() }
 
 func (b *Bot) RunForever(ctx context.Context) {
-	b.h.SetStreamHandler(protocol.BotID, b.handleStream)
-	b.h.SetStreamHandler(protocol.StreamID, b.handleStream)
+	b.h.SetStreamHandler(protocol.BotProtocolID, b.handleStream)
+	b.h.SetStreamHandler(protocol.ChatStreamID, b.handleStream)
 
 	b.kdht, b.rt = node.Announce(ctx, b.h)
 	// todo: Announce may return nil rt on DHT init failure; nil-check before
