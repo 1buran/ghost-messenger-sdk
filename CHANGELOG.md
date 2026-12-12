@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-12-13
+
 ### Backward Incompatible Changes
 
 - The required core version is now v0.32.0. `sdk.Roster.Add` takes the explicit
