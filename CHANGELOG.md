@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.7.0] - 2026-12-13
+
+### Added
+
+- `Bot.InviteLink` returns a shareable `ghost://add` link for the bot, so a
+  client can add it without finding the bot in the global room.
+
 ## [v0.6.0] - 2026-12-13
 
 ### Backward Incompatible Changes
