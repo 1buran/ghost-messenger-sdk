@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.4] - 2026-12-13
+
 ### Fixed
 
 - The bot retries its device-list announce when a peer connects and remembers
