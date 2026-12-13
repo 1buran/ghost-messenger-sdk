@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.5] - 2026-12-13
+
 ### Fixed
 
 - Keep `bot.Bot` copyable after adding the device-list deduplication state by
