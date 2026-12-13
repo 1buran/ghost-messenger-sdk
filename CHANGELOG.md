@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.2] - 2026-12-13
+
 ### Fixed
 
 - Device-list broadcasts are limited to content messages, so a client's ACK no
