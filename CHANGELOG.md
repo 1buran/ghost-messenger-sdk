@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Device-list broadcasts are limited to content messages, so a client's ACK no
+  longer triggers another list and starts an endless feedback loop.
+
 ## [v0.8.1] - 2026-12-13
 
 ### Fixed

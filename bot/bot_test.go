@@ -865,3 +865,21 @@ func TestRevokedDeviceIsRejected(t *testing.T) {
 	sent := c.sendText(t, b, "hello")
 	c.waitForAck(t, sent.GetId())
 }
+
+// TestAckDoesNotTriggerAnotherDeviceList covers the feedback loop where the
+// device-list ACK from a client made the bot send the list again.
+func TestAckDoesNotTriggerAnotherDeviceList(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+	c.collect(t, 500*time.Millisecond)
+
+	c.sendAck(t, b, "ack-for-the-device-list")
+	for _, msg := range c.collect(t, 300*time.Millisecond) {
+		if msg.GetType() == protocol.GhostMessage_DEVICE_LIST {
+			t.Fatal("❌ an ACK triggered another bot device list")
+		}
+	}
+}
