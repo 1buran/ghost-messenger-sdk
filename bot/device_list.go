@@ -6,6 +6,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/libp2p/go-libp2p/core/network"
+
 	"github.com/1buran/ghost-messenger/devicelist"
 	"github.com/1buran/ghost-messenger/protocol"
 	"github.com/1buran/ghost-messenger/types"
@@ -52,10 +54,13 @@ func (b *Bot) broadcastDeviceList(ctx context.Context) {
 		logger.Fail("failed to build the bot device list", "error", err)
 		return
 	}
+	sent := 0
 	for contact := range b.roster.All() {
-		b.sendDeviceListToPeers(ctx, b.contactPeers(contact.ID), data)
+		sent += b.sendDeviceListToPeers(ctx, b.contactPeers(contact.ID), data)
 	}
-	logger.Success("bot device list broadcast", "version", version)
+	if sent > 0 {
+		logger.Success("bot device list broadcast", "version", version, "devices", sent)
+	}
 }
 
 // broadcastDeviceListTo sends the bot list to every known device of one
@@ -69,7 +74,7 @@ func (b *Bot) broadcastDeviceListTo(ctx context.Context, contact types.GhostID) 
 		logger.Fail("failed to build the bot device list", "error", err)
 		return
 	}
-	b.sendDeviceListToPeers(ctx, b.contactPeers(contact), data)
+	_ = b.sendDeviceListToPeers(ctx, b.contactPeers(contact), data)
 }
 
 // sendDeviceListToPeer sends the list to the device that just delivered a
@@ -84,7 +89,7 @@ func (b *Bot) sendDeviceListToPeer(ctx context.Context, peerID types.PeerID) {
 		logger.Fail("failed to build the bot device list", "error", err)
 		return
 	}
-	b.sendDeviceListToPeers(ctx, []types.PeerID{peerID}, data)
+	_ = b.sendDeviceListToPeers(ctx, []types.PeerID{peerID}, data)
 }
 
 // contactPeers returns every device known for a contact: the roster node and
@@ -114,8 +119,12 @@ func (b *Bot) contactPeers(contact types.GhostID) []types.PeerID {
 	return result
 }
 
-func (b *Bot) sendDeviceListToPeers(ctx context.Context, peers []types.PeerID, data []byte) {
+func (b *Bot) sendDeviceListToPeers(ctx context.Context, peers []types.PeerID, data []byte) int {
+	sent := 0
 	for _, peer := range peers {
+		if _, ok := b.deviceListSent.Load(peer); ok {
+			continue
+		}
 		sendCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		err := b.p2p.Send(sendCtx, data, peer)
 		cancel()
@@ -123,6 +132,25 @@ func (b *Bot) sendDeviceListToPeers(ctx context.Context, peers []types.PeerID, d
 			logger.Warn("failed to send the bot device list", "peer", peer, "error", err)
 			continue
 		}
+		b.deviceListSent.Store(peer, struct{}{})
+		sent++
 		logger.Debug("bot device list sent", "peer", peer)
 	}
+	return sent
+}
+
+// watchDeviceListConnections retries the announce for peers that were offline
+// or had no addresses yet. Successful peers are skipped by
+// sendDeviceListToPeers, so a client ACK can never turn this into a feedback
+// loop.
+func (b *Bot) watchDeviceListConnections(ctx context.Context) {
+	notifiee := &network.NotifyBundle{
+		ConnectedF: func(network.Network, network.Conn) {
+			go b.broadcastDeviceList(ctx)
+		},
+	}
+	b.h.Network().Notify(notifiee)
+	context.AfterFunc(ctx, func() {
+		b.h.Network().StopNotify(notifiee)
+	})
 }

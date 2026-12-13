@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -72,6 +73,11 @@ type Bot struct {
 	// account key: its node key is both the account and the master device key.
 	accountKey crypto.PrivKey
 	accountPub []byte
+
+	// deviceListSent remembers peers that already received the bot's signed
+	// device list in this process. Successful peers are never sent a list again;
+	// failed peers are retried by the background announce loop.
+	deviceListSent sync.Map
 
 	roster sdk.Roster
 	store  sdk.Store
@@ -454,6 +460,7 @@ func (b *Bot) RunForever(ctx context.Context) {
 
 	b.KeepAnnouncing(ctx)
 	go b.broadcastDeviceList(ctx)
+	b.watchDeviceListConnections(ctx)
 
 	if b.connectSubscribers {
 		b.StartSubscribersConnector()
