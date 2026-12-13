@@ -3,7 +3,7 @@ module github.com/1buran/ghost-messenger-sdk
 go 1.27.0
 
 require (
-	github.com/1buran/ghost-messenger v0.32.1
+	github.com/1buran/ghost-messenger v0.32.2
 	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/libp2p/go-libp2p v0.49.0
 	github.com/libp2p/go-libp2p-kad-dht v0.42.2

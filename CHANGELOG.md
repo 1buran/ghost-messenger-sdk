@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.1] - 2026-12-13
+
 ### Fixed
 
 - The bot master now broadcasts its signed account device list to every known
   device of its contacts, so clients can verify replicated bot-origin msglog
   events and do not drop incoming bot messages.
+
+### Changed
+
+- The required core version is now v0.32.2.
 
 ## [v0.8.0] - 2026-12-13
 
