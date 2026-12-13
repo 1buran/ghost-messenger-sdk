@@ -87,7 +87,7 @@ func (a *deviceAuth) verify(in *protocol.Incoming) error {
 		return err
 	}
 	if !ok {
-		if entry, err = a.request(peerID, accountID); err != nil {
+		if entry, err = a.request(context.Background(), peerID, accountID); err != nil {
 			return err
 		}
 	}
@@ -111,10 +111,28 @@ func (a *deviceAuth) load(peerID types.PeerID, accountID types.GhostID) (identit
 	return entry, true, nil
 }
 
+// RequestCert implements msgsync.CertRequester for the bot message provider.
+func (a *deviceAuth) RequestCert(
+	ctx context.Context,
+	peerID types.PeerID,
+	accountID types.GhostID,
+) (identity.Entry, error) {
+	entry, err := a.request(ctx, peerID, accountID)
+	if err != nil {
+		return identity.Entry{}, err
+	}
+	a.entries.Save(entry)
+	return entry, nil
+}
+
 // request asks the transport peer for its certificate for accountID. The
 // device service bounds the request with its own timeout.
-func (a *deviceAuth) request(peerID types.PeerID, accountID types.GhostID) (identity.Entry, error) {
-	cert, err := a.control.Request(context.Background(), peerID, accountID)
+func (a *deviceAuth) request(
+	ctx context.Context,
+	peerID types.PeerID,
+	accountID types.GhostID,
+) (identity.Entry, error) {
+	cert, err := a.control.Request(ctx, peerID, accountID)
 	if err != nil {
 		return identity.Entry{}, fmt.Errorf("failed to request the device cert: %w", err)
 	}

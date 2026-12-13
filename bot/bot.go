@@ -28,7 +28,10 @@ import (
 	"github.com/1buran/ghost-messenger/identity"
 	"github.com/1buran/ghost-messenger/logging"
 	"github.com/1buran/ghost-messenger/node"
+	"github.com/1buran/ghost-messenger/node/syncer/msgsync"
+	"github.com/1buran/ghost-messenger/node/syncer/state"
 	"github.com/1buran/ghost-messenger/protocol"
+	"github.com/1buran/ghost-messenger/storage"
 	"github.com/1buran/ghost-messenger/types"
 
 	sdk "github.com/1buran/ghost-messenger-sdk"
@@ -84,6 +87,10 @@ type Bot struct {
 	// certificate to clients.
 	auth *deviceAuth
 
+	// msgProvider serves the bot's signed message log to account and contact
+	// devices, so messages sent by the bot replicate like a regular client's.
+	msgProvider *msgsync.Service
+
 	// deviceList applies the signed account device lists of saved contacts.
 	deviceList *devicelist.Model
 
@@ -128,10 +135,20 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	if b.auth, err = newDeviceAuth(privKey, b.h, b.store, b.roster); err != nil {
 		return nil, err
 	}
-	// The bot's chat service keeps no message store and transfers no files, so
-	// it has no msglog creator: the acks it sends stay plain control messages.
+	store, ok := b.store.(*storage.Storage)
+	if !ok {
+		return nil, errors.New("bot storage does not expose messages")
+	}
+	msgLog := store.MsgLog()
 	b.im = chat.NewService(b.id, b.name, b.p2p, b.roster, time.Minute, sendEvents{},
-		nil, nil, types.PeerID(b.h.ID().String()), nil)
+		store, nil, types.PeerID(b.h.ID().String()), msgLog.Create)
+	b.msgProvider, err = msgsync.New(
+		msgLog.Load, state.NewDevices(store), b.auth, b.id,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create message sync provider: %w", err)
+	}
+	logger.Success("message sync provider ready")
 	if b.deviceList, err = devicelist.NewModel(b.roster, b.store, b.im); err != nil {
 		return nil, err
 	}
@@ -424,6 +441,7 @@ func (b *Bot) RunForever(ctx context.Context) {
 	b.h.SetStreamHandler(protocol.BotProtocolID, b.handleStream)
 	b.h.SetStreamHandler(protocol.ChatStreamID, b.handleStream)
 	b.h.SetStreamHandler(protocol.DeviceControlStreamID, b.auth.handle)
+	b.h.SetStreamHandler(protocol.SyncMessagesStreamID, b.msgProvider.Handle)
 
 	b.kdht, b.rt = node.Announce(ctx, b.h)
 	// todo: Announce may return nil rt on DHT init failure; nil-check before

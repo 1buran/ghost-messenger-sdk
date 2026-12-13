@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Bot outgoing messages are stored in the signed message log and served over
+  `/ghost/sync/messages`, so they replicate to other devices of an account.
+
 ## [v0.7.0] - 2026-12-13
 
 ### Added

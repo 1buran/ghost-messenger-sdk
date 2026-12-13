@@ -19,6 +19,7 @@ import (
 	"github.com/1buran/ghost-messenger/node"
 	"github.com/1buran/ghost-messenger/node/device"
 	"github.com/1buran/ghost-messenger/protocol"
+	"github.com/1buran/ghost-messenger/storage"
 	"github.com/1buran/ghost-messenger/types"
 )
 
@@ -40,6 +41,7 @@ func newTestBot(t *testing.T, name string) *Bot {
 	b.h.SetStreamHandler(protocol.BotProtocolID, b.handleStream)
 	b.h.SetStreamHandler(protocol.ChatStreamID, b.handleStream)
 	b.h.SetStreamHandler(protocol.DeviceControlStreamID, b.auth.handle)
+	b.h.SetStreamHandler(protocol.SyncMessagesStreamID, b.msgProvider.Handle)
 
 	return b
 }
@@ -545,6 +547,26 @@ func TestSavedUserTextRunsTheRegisteredReply(t *testing.T) {
 	}
 	if !acked {
 		t.Fatalf("❌ the bot did not acknowledge the message %q", sent.GetId())
+	}
+
+	store, ok := b.store.(*storage.Storage)
+	if !ok {
+		t.Fatal("❌ the bot store does not expose the message log")
+	}
+	events, err := store.MsgLog().Load(domain.DirectChatID(b.id, c.id), nil, nil, 100)
+	if err != nil {
+		t.Fatalf("❌ failed to load the bot msglog: %v", err)
+	}
+	logged := false
+	for _, event := range events {
+		msg := new(protocol.GhostMessage)
+		if proto.Unmarshal(event.GetPayload(), msg) == nil &&
+			msg.GetType() == protocol.GhostMessage_TEXT && msg.GetText() == "hello" {
+			logged = true
+		}
+	}
+	if !logged {
+		t.Fatal("❌ the bot did not log its outgoing reply")
 	}
 }
 
