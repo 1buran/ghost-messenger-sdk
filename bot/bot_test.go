@@ -337,7 +337,36 @@ func TestStartSendsTheManifestToAnUnknownClient(t *testing.T) {
 
 	c.sendText(t, b, "/start")
 
-	msg := c.waitFor(t, protocol.GhostMessage_SPEC)
+	var msg, deviceListMsg *protocol.GhostMessage
+	for _, got := range c.collect(t, time.Second) {
+		switch got.GetType() {
+		case protocol.GhostMessage_SPEC:
+			msg = got
+		case protocol.GhostMessage_DEVICE_LIST:
+			deviceListMsg = got
+		}
+	}
+	if msg == nil {
+		t.Fatal("❌ the bot did not send its manifest")
+	}
+	if deviceListMsg == nil {
+		t.Fatal("❌ the bot did not send its device list")
+	}
+	deviceList := new(protocol.GhostDeviceList)
+	if err := proto.Unmarshal(deviceListMsg.GetBlob(), deviceList); err != nil {
+		t.Fatalf("❌ failed to decode the bot device list: %v", err)
+	}
+	pub, err := crypto.UnmarshalPublicKey(b.accountPub)
+	if err != nil {
+		t.Fatalf("❌ failed to decode the bot account key: %v", err)
+	}
+	entries, err := devicelist.VerifyDeviceList(deviceList, pub)
+	if err != nil {
+		t.Fatalf("❌ bot device list is invalid: %v", err)
+	}
+	if len(entries) != 1 || entries[0].DeviceID != types.PeerID(b.h.ID().String()) {
+		t.Fatalf("❌ bot device list entries = %+v, want the bot node", entries)
+	}
 
 	spec, err := base64.StdEncoding.DecodeString(msg.GetText())
 	if err != nil {

@@ -26,6 +26,7 @@ const deviceName = "bot"
 // the self-issued certificate keeps the GhostID the bot had in v1.
 type deviceAuth struct {
 	control *device.Service
+	cert    *protocol.GhostDeviceCert
 	store   sdk.Store
 	roster  sdk.Roster
 	entries *identity.Repo
@@ -49,6 +50,7 @@ func newDeviceAuth(
 	}
 	return &deviceAuth{
 		control: control,
+		cert:    cert,
 		store:   store,
 		roster:  roster,
 		entries: identity.NewRepo(),

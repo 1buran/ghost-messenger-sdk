@@ -68,8 +68,9 @@ type Bot struct {
 	room string
 	h    host.Host
 
-	// accountPub is the public key that signs the bot identity. The bot has no
-	// separate account key: its node key is both the account and the device key.
+	// accountKey is the bot's account/master key. The bot has no separate
+	// account key: its node key is both the account and the master device key.
+	accountKey crypto.PrivKey
 	accountPub []byte
 
 	roster sdk.Roster
@@ -127,6 +128,7 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	if b.id, privKey, b.h, b.roster, b.store, err = sdk.Init(ctx, storagePath); err != nil {
 		return nil, err
 	}
+	b.accountKey = privKey
 	if b.accountPub, err = crypto.MarshalPublicKey(privKey.GetPublic()); err != nil {
 		return nil, fmt.Errorf("failed to marshal the bot account key: %w", err)
 	}
@@ -302,6 +304,10 @@ func (b *Bot) handleStream(s network.Stream) {
 			logger.Fail("failed to add the user to the roster", "error", err)
 			return
 		}
+		if matched == startCommand {
+			go b.broadcastDeviceListTo(context.Background(), ghostID)
+			go b.sendDeviceListToPeer(context.Background(), types.PeerID(peerID.String()))
+		}
 	}
 
 	// A user the bot has not saved gets the greeting that asks for /start and
@@ -316,6 +322,7 @@ func (b *Bot) handleStream(s network.Stream) {
 		}
 		return
 	}
+	go b.sendDeviceListToPeer(context.Background(), types.PeerID(peerID.String()))
 
 	if cmd := b.handlers.Get(matched); cmd != nil {
 		cmd(msg) // command is known, run cmd handler
@@ -448,6 +455,7 @@ func (b *Bot) RunForever(ctx context.Context) {
 	// KeepAnnouncing/StartSubscribersConnector or they will panic.
 
 	b.KeepAnnouncing(ctx)
+	go b.broadcastDeviceList(ctx)
 
 	if b.connectSubscribers {
 		b.StartSubscribersConnector()
