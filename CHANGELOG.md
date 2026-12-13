@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep `bot.Bot` copyable after adding the device-list deduplication state by
+  storing that state behind a pointer.
+
 ## [v0.8.4] - 2026-12-13
 
 ### Fixed

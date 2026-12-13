@@ -122,8 +122,10 @@ func (b *Bot) contactPeers(contact types.GhostID) []types.PeerID {
 func (b *Bot) sendDeviceListToPeers(ctx context.Context, peers []types.PeerID, data []byte) int {
 	sent := 0
 	for _, peer := range peers {
-		if _, ok := b.deviceListSent.Load(peer); ok {
-			continue
+		if b.deviceListSent != nil {
+			if _, ok := b.deviceListSent.Load(peer); ok {
+				continue
+			}
 		}
 		sendCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		err := b.p2p.Send(sendCtx, data, peer)
@@ -132,7 +134,9 @@ func (b *Bot) sendDeviceListToPeers(ctx context.Context, peers []types.PeerID, d
 			logger.Warn("failed to send the bot device list", "peer", peer, "error", err)
 			continue
 		}
-		b.deviceListSent.Store(peer, struct{}{})
+		if b.deviceListSent != nil {
+			b.deviceListSent.Store(peer, struct{}{})
+		}
 		sent++
 		logger.Debug("bot device list sent", "peer", peer)
 	}

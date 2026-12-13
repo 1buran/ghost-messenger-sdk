@@ -76,8 +76,9 @@ type Bot struct {
 
 	// deviceListSent remembers peers that already received the bot's signed
 	// device list in this process. Successful peers are never sent a list again;
-	// failed peers are retried by the background announce loop.
-	deviceListSent sync.Map
+	// failed peers are retried by the background announce loop. The pointer keeps
+	// Bot copyable, as the Rutor bot embeds a value copy.
+	deviceListSent *sync.Map
 
 	roster sdk.Roster
 	store  sdk.Store
@@ -128,7 +129,10 @@ type Bot struct {
 }
 
 func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
-	b = &Bot{name: name, room: roomPrefix + name, stop: ctx.Done()}
+	b = &Bot{
+		name: name, room: roomPrefix + name, stop: ctx.Done(),
+		deviceListSent: new(sync.Map),
+	}
 
 	var privKey crypto.PrivKey
 	if b.id, privKey, b.h, b.roster, b.store, err = sdk.Init(ctx, storagePath); err != nil {
