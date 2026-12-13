@@ -322,10 +322,6 @@ func (b *Bot) handleStream(s network.Stream) {
 		}
 		return
 	}
-	if contentType(msg.GetType()) {
-		go b.sendDeviceListToPeer(context.Background(), types.PeerID(peerID.String()))
-	}
-
 	if cmd := b.handlers.Get(matched); cmd != nil {
 		cmd(msg) // command is known, run cmd handler
 		b.acknowledge(msg, ghostID, peerID)

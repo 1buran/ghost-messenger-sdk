@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The bot no longer sends its device list for arbitrary saved-contact frames;
+  like the core master, it announces at startup and when `/start` accepts a new
+  contact.
+
 ## [v0.8.2] - 2026-12-13
 
 ### Fixed
