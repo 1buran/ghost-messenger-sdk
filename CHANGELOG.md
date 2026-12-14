@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-14
+
 ### Backward Incompatible Changes
 
 - The SDK adopts the typed bot protocol and requires core v0.34.0: the legacy
