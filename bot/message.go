@@ -31,12 +31,7 @@ type BotCommand = protocol.GhostBotCommand
 
 // The message types a bot can react to with SetReply.
 const (
-	GhostMessageText = protocol.GhostMessage_TEXT
-	// GhostMessageMeet is the legacy MEET signal. New clients use the explicit
-	// MEET_REQUEST, MEET_ACCEPT, MEET_DECLINE and MEET_UPDATE types below.
-	//
-	// Deprecated: use the explicit MEET message types.
-	GhostMessageMeet        = protocol.GhostMessage_MEET
+	GhostMessageText        = protocol.GhostMessage_TEXT
 	GhostMessageMeetRequest = protocol.GhostMessage_MEET_REQUEST
 	GhostMessageMeetAccept  = protocol.GhostMessage_MEET_ACCEPT
 	GhostMessageMeetDecline = protocol.GhostMessage_MEET_DECLINE

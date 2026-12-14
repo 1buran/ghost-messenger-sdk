@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The deprecated `GhostMessageMeet` alias; use `GhostMessageMeetRequest` and
+  the other explicit `MEET_*` constants.
+
 ## [v0.9.0] - 2026-12-14
 
 ### Backward Incompatible Changes

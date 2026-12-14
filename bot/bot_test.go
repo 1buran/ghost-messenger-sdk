@@ -118,13 +118,16 @@ func newTestClientFor(t *testing.T, accountPriv crypto.PrivKey) *testClient {
 	h.SetStreamHandler(protocol.ChatStreamID, func(s network.Stream) {
 		defer func() { _ = s.Close() }()
 
-		msg, err := protocol.Read(protocol.IdleReader(s), s.Conn().RemotePeer(),
-			func(peer.ID, string) bool { return true })
+		in, err := protocol.ReadEnvelope(protocol.IdleReader(s), s.Conn().RemotePeer())
 		if err != nil {
 			c.errs <- err
 			return
 		}
-		c.received <- msg
+		if err := protocol.VerifyTransport(in); err != nil {
+			c.errs <- err
+			return
+		}
+		c.received <- in.Message
 	})
 
 	return c

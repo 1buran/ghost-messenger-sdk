@@ -198,8 +198,6 @@ does not know gets the greeting that asks for `/start`, delivered straight to
 the peer of the message and without saving the user; a typed bot frame of a
 stranger is control data and gets neither the greeting nor an implicit roster
 entry. The notice about a throttled message of a stranger goes the same way.
-The legacy `meet` type is kept for old clients and is exposed as deprecated
-`bot.GhostMessageMeet`; new clients send the explicit `MEET_*` types.
 
 `/stop` sends the unsubscribe control and the farewell while the address is
 still known, and then drops everything the bot holds about the user: the

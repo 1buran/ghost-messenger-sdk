@@ -451,7 +451,7 @@ func (b *Bot) acknowledge(msg *protocol.GhostMessage, ghostID types.GhostID, pee
 
 // contentType reports whether a message of this type carries the content of the
 // sender: the text, the HTML and the image messages. The service messages (ACK,
-// the MEET handshake, SUBSCRIBE, UNSUBSCRIBE and SPEC) drive the UI of the
+// the MEET handshake, SUBSCRIBE, UNSUBSCRIBE and BOT) drive the UI of the
 // sender instead. A command is text, so it is content too.
 func contentType(typ protocol.GhostMessage_Type) bool {
 	switch typ {
