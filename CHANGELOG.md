@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Backward Incompatible Changes
 
-- The SDK adopts the typed bot protocol: the legacy base64 manifest,
-  `GhostMessageSpec`, the text manifest template and the regex command
-  matcher are removed. It requires a core release with typed bot frames.
+- The SDK adopts the typed bot protocol and requires core v0.34.0: the legacy
+  base64 manifest, `GhostMessageSpec`, the text manifest template and the regex
+  command matcher are removed.
 
 ### Added
 
