@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.10.0] - 2026-12-14
+
 ### Backward Incompatible Changes
 
 - The required core version is now v0.35.0, which removes the v1 message
