@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Backward Incompatible Changes
+
+- The required core version is now v0.35.0, which removes the v1 message
+  envelope and the legacy `MEET = 1` type.
+
 ### Removed
 
 - The deprecated `GhostMessageMeet` alias; use `GhostMessageMeetRequest` and
