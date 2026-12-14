@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Backward Incompatible Changes
+
+- The SDK adopts the typed bot protocol: the legacy base64 manifest,
+  `GhostMessageSpec`, the text manifest template and the regex command
+  matcher are removed. It requires a core release with typed bot frames.
+
+### Added
+
+- Typed bot protocol types and constants (`GhostBot`, `GhostBotType`,
+  `BotManifest`, `BotCommand`, `GhostMessageBot` and `GhostBot*`), `BotFrame`
+  and `CommandArgs`.
+- `Bot` dispatches typed `START`, `STOP`, `SUBSCRIBE`, `UNSUBSCRIBE`,
+  `SUBSCRIPTIONS`, `HELP`, `UPDATE` and `CUSTOM` frames to the registered
+  handlers while legacy text commands keep working.
+- `handlers.SetType` registers a mechanic and its frame type, `Manifest`
+  builds the typed command menu, and `Match` resolves an exact command token.
+
+### Changed
+
+- `SendManifest` validates and sends the typed manifest frame; the bot
+  advertises the typed bot protocol. The typed `START` frame and `/start`
+  share one onboarding path: roster entry, device-list exchange, name update
+  and manifest.
+- Legacy text commands are matched as exact tokens, so `/subscriptions` is no
+  longer shadowed by `/subscribe`.
+
+### Removed
+
+- `GhostMessageSpec`, the `commands.txt` manifest template and the
+  regex-based command matcher.
+
 ## [v0.8.5] - 2026-12-13
 
 ### Fixed

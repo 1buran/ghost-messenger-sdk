@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ type Handlers struct {
 	arg map[string]string // cmd args
 	cmd map[string]Action
 	des map[string]string // cmd description
+	typ map[string]protocol.GhostBot_Type
 	msg map[protocol.GhostMessage_Type]Action
 	mu  sync.RWMutex
 }
@@ -25,6 +25,7 @@ func NewHandlers() *Handlers {
 		arg: make(map[string]string),
 		cmd: make(map[string]Action),
 		des: make(map[string]string),
+		typ: make(map[string]protocol.GhostBot_Type),
 		msg: make(map[protocol.GhostMessage_Type]Action),
 	}
 }
@@ -36,20 +37,60 @@ func (h *Handlers) SetReplyOn(typ protocol.GhostMessage_Type, action Action) {
 	h.msg[typ] = action
 }
 
+// Set registers a bot-specific command. The client sends it in a CUSTOM frame;
+// built-in mechanics use SetType with their frame type.
 func (h *Handlers) Set(cmd, desc, arg string, action Action) {
+	h.set(cmd, protocol.GhostBot_CUSTOM, desc, arg, action)
+}
+
+// SetType registers a command together with the frame a client must send for
+// it. START, STOP, SUBSCRIBE, UNSUBSCRIBE, SUBSCRIPTIONS, HELP and UPDATE are
+// the base mechanics; every other command is CUSTOM.
+func (h *Handlers) SetType(
+	cmd string,
+	typ protocol.GhostBot_Type,
+	desc, arg string,
+	action Action,
+) {
+	h.set(cmd, typ, desc, arg, action)
+}
+
+func (h *Handlers) set(
+	cmd string,
+	typ protocol.GhostBot_Type,
+	desc, arg string,
+	action Action,
+) {
+	// A type a client does not know would make it reject the whole manifest.
+	// Fall back to CUSTOM so a typo in a bot only weakens one command. MANIFEST
+	// is a frame-only value and is above UPDATE.
+	if typ < protocol.GhostBot_CUSTOM || typ > protocol.GhostBot_UPDATE {
+		typ = protocol.GhostBot_CUSTOM
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	h.arg[cmd] = arg
 	h.cmd[cmd] = action
 	h.des[cmd] = desc
+	h.typ[cmd] = typ
 }
 
-func (h *Handlers) Regex() *regexp.Regexp {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+// Match splits a legacy text command into its exact name and arguments. The
+// name is matched as a whole token, so "/subscriptions" never matches
+// "/subscribe".
+func (h *Handlers) Match(text string) (name string, args []string, ok bool) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return "", nil, false
+	}
 
-	return regexp.MustCompile(`^(` + strings.Join(slices.Sorted(maps.Keys(h.cmd)), "|") + `)`) // todo: "/subscribe" matches "/subscriptions" too, so the shorter command wins; sort by length desc or add a word boundary
+	cmd := fields[0]
+	h.mu.RLock()
+	_, ok = h.cmd[cmd]
+	h.mu.RUnlock()
+	return cmd, fields[1:], ok
 }
 
 func (h *Handlers) Get(cmd string) Action {
@@ -85,4 +126,28 @@ func (h *Handlers) AllCommands() []string {
 	defer h.mu.RUnlock()
 
 	return slices.Sorted(maps.Keys(h.cmd))
+}
+
+// Manifest returns the typed command menu. The commands are sorted by name so
+// the bot sends the same menu on every update.
+func (h *Handlers) Manifest(room string) *protocol.GhostBotManifest {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	names := make([]string, 0, len(h.cmd))
+	for name := range h.cmd {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+
+	commands := make([]*protocol.GhostBotManifest_Command, 0, len(names))
+	for _, name := range names {
+		commands = append(commands, &protocol.GhostBotManifest_Command{
+			Name: name,
+			Arg:  h.arg[name],
+			Desc: h.des[name],
+			Type: h.typ[name],
+		})
+	}
+	return &protocol.GhostBotManifest{Commands: commands, Room: room}
 }

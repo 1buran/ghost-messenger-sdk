@@ -1,7 +1,7 @@
 package bot
 
 import (
-	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +162,18 @@ func (c *testClient) sendText(t *testing.T, b *Bot, text string) *protocol.Ghost
 	return msg
 }
 
+// sendBot sends one typed bot protocol frame to the bot.
+func (c *testClient) sendBot(t *testing.T, b *Bot, frame *protocol.GhostBot) *protocol.GhostMessage {
+	t.Helper()
+
+	msg, err := protocol.NewBotMessage(c.id, frame)
+	if err != nil {
+		t.Fatalf("❌ failed to build a bot frame: %v", err)
+	}
+	c.send(t, b, msg)
+	return msg
+}
+
 // sendAck acknowledges a message the bot sent, like a real client does for
 // every text it receives.
 func (c *testClient) sendAck(t *testing.T, b *Bot, msgID string) *protocol.GhostMessage {
@@ -246,6 +258,26 @@ func (c *testClient) waitForText(t *testing.T, text string) *protocol.GhostMessa
 			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
 		case <-timeout:
 			t.Fatalf("❌ the bot did not send %q", text)
+		}
+	}
+}
+
+// waitForTextPrefix reads the answers of the bot until a text message with the
+// given prefix arrives.
+func (c *testClient) waitForTextPrefix(t *testing.T, prefix string) *protocol.GhostMessage {
+	t.Helper()
+
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case msg := <-c.received:
+			if msg.GetType() == protocol.GhostMessage_TEXT && strings.HasPrefix(msg.GetText(), prefix) {
+				return msg
+			}
+		case err := <-c.errs:
+			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
+		case <-timeout:
+			t.Fatalf("❌ the bot did not send text with prefix %q", prefix)
 		}
 	}
 }
@@ -337,16 +369,16 @@ func TestStartSendsTheManifestToAnUnknownClient(t *testing.T) {
 
 	c.sendText(t, b, "/start")
 
-	var msg, deviceListMsg *protocol.GhostMessage
+	var manifestMsg, deviceListMsg *protocol.GhostMessage
 	for _, got := range c.collect(t, time.Second) {
 		switch got.GetType() {
-		case protocol.GhostMessage_SPEC:
-			msg = got
+		case protocol.GhostMessage_BOT:
+			manifestMsg = got
 		case protocol.GhostMessage_DEVICE_LIST:
 			deviceListMsg = got
 		}
 	}
-	if msg == nil {
+	if manifestMsg == nil {
 		t.Fatal("❌ the bot did not send its manifest")
 	}
 	if deviceListMsg == nil {
@@ -368,12 +400,12 @@ func TestStartSendsTheManifestToAnUnknownClient(t *testing.T) {
 		t.Fatalf("❌ bot device list entries = %+v, want the bot node", entries)
 	}
 
-	spec, err := base64.StdEncoding.DecodeString(msg.GetText())
-	if err != nil {
-		t.Fatalf("❌ the manifest is not base64: %v", err)
+	frame := BotFrame(manifestMsg)
+	if frame == nil || frame.GetType() != protocol.GhostBot_MANIFEST {
+		t.Fatalf("❌ the bot did not send a manifest frame: %+v", frame)
 	}
-	if !domain.IsSpec(spec) {
-		t.Fatalf("❌ the manifest is not a valid spec: %q", spec)
+	if err := protocol.ValidBotManifest(frame.GetManifest()); err != nil {
+		t.Fatalf("❌ the manifest is invalid: %v", err)
 	}
 
 	if got, want := b.roster.PeerID(c.id), types.PeerID(c.host.ID().String()); got != want {
@@ -420,7 +452,7 @@ func TestStopForgetsTheUser(t *testing.T) {
 	c.connect(t, b)
 
 	c.sendText(t, b, "/start")
-	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitFor(t, protocol.GhostMessage_BOT)
 
 	if err := b.subs.Subscribe(c.id, "releases"); err != nil {
 		t.Fatalf("❌ failed to subscribe the client: %v", err)
@@ -478,7 +510,7 @@ func TestStopForgetsTheUser(t *testing.T) {
 
 	// the user may come back: /start records the contact and the address again
 	c.sendText(t, b, "/start")
-	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitFor(t, protocol.GhostMessage_BOT)
 	if !b.roster.Saved(c.id) {
 		t.Fatalf("❌ the bot did not record the returning user %q", c.id)
 	}
@@ -535,7 +567,7 @@ func TestTextOfASavedUserIsAcknowledged(t *testing.T) {
 	c.connect(t, b)
 
 	c.sendText(t, b, "/start")
-	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitFor(t, protocol.GhostMessage_BOT)
 
 	sent := c.sendText(t, b, "hello")
 
@@ -555,7 +587,7 @@ func TestSavedUserTextRunsTheRegisteredReply(t *testing.T) {
 	c.connect(t, b)
 
 	c.sendText(t, b, "/start")
-	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitFor(t, protocol.GhostMessage_BOT)
 
 	sent := c.sendText(t, b, "hello")
 
@@ -636,11 +668,11 @@ func TestCommandIsAcknowledged(t *testing.T) {
 
 	start := c.sendText(t, b, "/start")
 
-	spec, announced, acked := false, false, false
+	manifest, announced, acked := false, false, false
 	for _, msg := range c.collect(t, time.Second) {
 		switch {
-		case msg.GetType() == protocol.GhostMessage_SPEC:
-			spec = true
+		case msg.GetType() == protocol.GhostMessage_BOT:
+			manifest = true
 		case msg.GetType() == protocol.GhostMessage_MEET_UPDATE && msg.GetText() == b.name:
 			announced = true
 		case msg.GetType() == protocol.GhostMessage_ACK && msg.GetText() == start.GetId():
@@ -648,7 +680,7 @@ func TestCommandIsAcknowledged(t *testing.T) {
 		}
 	}
 
-	if !spec {
+	if !manifest {
 		t.Fatal("❌ the bot did not answer /start with the manifest")
 	}
 	if !announced {
@@ -656,6 +688,164 @@ func TestCommandIsAcknowledged(t *testing.T) {
 	}
 	if !acked {
 		t.Fatalf("❌ the bot did not acknowledge the command %q", start.GetId())
+	}
+}
+
+func TestTypedStartSendsTheTypedManifest(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	start := c.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_START})
+
+	var manifest *protocol.GhostBotManifest
+	acked := false
+	for _, msg := range c.collect(t, time.Second) {
+		switch msg.GetType() {
+		case protocol.GhostMessage_BOT:
+			if frame := BotFrame(msg); frame.GetType() == protocol.GhostBot_MANIFEST {
+				manifest = frame.GetManifest()
+			}
+		case protocol.GhostMessage_ACK:
+			if msg.GetText() == start.GetId() {
+				acked = true
+			}
+		}
+	}
+
+	if manifest == nil {
+		t.Fatal("❌ the bot did not send the typed manifest")
+	}
+	if !acked {
+		t.Fatalf("❌ the bot did not acknowledge the START frame %q", start.GetId())
+	}
+	if manifest.GetRoom() != b.room {
+		t.Fatalf("❌ manifest room = %q, want %q", manifest.GetRoom(), b.room)
+	}
+
+	found := false
+	types := make(map[protocol.GhostBot_Type]bool, len(manifest.GetCommands()))
+	for _, cmd := range manifest.GetCommands() {
+		types[cmd.GetType()] = true
+		if cmd.GetName() != startCommand {
+			continue
+		}
+		found = true
+		if cmd.GetType() != protocol.GhostBot_START {
+			t.Fatalf("❌ /start type = %s, want START", cmd.GetType())
+		}
+	}
+	if !found {
+		t.Fatalf("❌ the manifest has no %s command", startCommand)
+	}
+	for _, typ := range []protocol.GhostBot_Type{
+		protocol.GhostBot_START,
+		protocol.GhostBot_STOP,
+		protocol.GhostBot_SUBSCRIBE,
+		protocol.GhostBot_UNSUBSCRIBE,
+		protocol.GhostBot_SUBSCRIPTIONS,
+		protocol.GhostBot_HELP,
+		protocol.GhostBot_UPDATE,
+	} {
+		if !types[typ] {
+			t.Fatalf("❌ the manifest has no %s command", typ)
+		}
+	}
+	if got := b.roster.PeerID(c.id); got == "" {
+		t.Fatal("❌ the bot did not record the client on START")
+	}
+}
+
+func TestTypedCustomCommandIsDispatched(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_START})
+	c.waitFor(t, protocol.GhostMessage_BOT)
+
+	got := make(chan []string, 1)
+	b.SetCommand("/ping", "ping the bot", "arg", func(msg *protocol.GhostMessage) {
+		got <- CommandArgs(msg)
+	})
+
+	cmd := c.sendBot(t, b, &protocol.GhostBot{
+		Type: protocol.GhostBot_CUSTOM,
+		Command: &protocol.GhostBotCommand{
+			Name: "/ping",
+			Args: []string{"one", "two"},
+		},
+	})
+
+	select {
+	case args := <-got:
+		if !slices.Equal(args, []string{"one", "two"}) {
+			t.Fatalf("❌ CommandArgs = %v, want [one two]", args)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("❌ the custom command handler was not called")
+	}
+
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case msg := <-c.received:
+			if msg.GetType() == protocol.GhostMessage_ACK && msg.GetText() == cmd.GetId() {
+				return
+			}
+		case err := <-c.errs:
+			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
+		case <-timeout:
+			t.Fatalf("❌ the bot did not acknowledge the CUSTOM frame %q", cmd.GetId())
+		}
+	}
+}
+
+func TestTypedBaseCommands(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_START})
+	c.waitFor(t, protocol.GhostMessage_BOT)
+
+	c.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_HELP})
+	c.waitForTextPrefix(t, "Hello! I am Echo bot!")
+
+	c.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_SUBSCRIPTIONS})
+	c.waitForText(t, "My subscriptions:\n")
+
+	c.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_UPDATE})
+	c.waitFor(t, protocol.GhostMessage_BOT)
+}
+
+func TestSubscriptionsCommandIsNotShadowedBySubscribe(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_BOT)
+	c.sendText(t, b, "/subscriptions")
+
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case msg := <-c.received:
+			if msg.GetType() != protocol.GhostMessage_TEXT {
+				continue
+			}
+			if strings.HasPrefix(msg.GetText(), "My subscriptions:") {
+				return
+			}
+			if strings.Contains(msg.GetText(), `topic "ions"`) {
+				t.Fatalf("❌ /subscriptions was routed to /subscribe: %q", msg.GetText())
+			}
+		case err := <-c.errs:
+			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
+		case <-timeout:
+			t.Fatal("❌ the bot did not answer /subscriptions with the list")
+		}
 	}
 }
 
@@ -744,7 +934,7 @@ func TestDeviceCertIsReused(t *testing.T) {
 	c.connect(t, b)
 
 	start := c.sendText(t, b, "/start")
-	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitFor(t, protocol.GhostMessage_BOT)
 	c.waitForAck(t, start.GetId())
 
 	c.host.RemoveStreamHandler(protocol.DeviceControlStreamID)
@@ -762,7 +952,7 @@ func TestDeviceCertIsLoadedFromStorage(t *testing.T) {
 	c.connect(t, b)
 
 	start := c.sendText(t, b, "/start")
-	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitFor(t, protocol.GhostMessage_BOT)
 	c.waitForAck(t, start.GetId())
 
 	b.auth.entries = identity.NewRepo()
@@ -829,7 +1019,7 @@ func TestRevokedDeviceIsRejected(t *testing.T) {
 	c.connect(t, b)
 
 	start := c.sendText(t, b, "/start")
-	c.waitFor(t, protocol.GhostMessage_SPEC)
+	c.waitFor(t, protocol.GhostMessage_BOT)
 	c.waitForAck(t, start.GetId())
 
 	revoked := newTestClientFor(t, c.account)

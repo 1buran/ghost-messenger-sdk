@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/1buran/ghost-messenger/protocol"
@@ -50,20 +51,66 @@ func TestHandlersAllCommandsSorted(t *testing.T) {
 	}
 }
 
-func TestHandlersRegexMatchesCommands(t *testing.T) {
+func TestHandlersMatchIsExact(t *testing.T) {
 	t.Parallel()
 
 	h := NewHandlers()
 	h.Set("/help", "list of commands", "", nil)
 	h.Set("/subscribe", "subscribe to topics", "topics", nil)
+	h.Set("/subscriptions", "list subscriptions", "", nil)
 
-	for _, text := range []string{"/help", "/help now", "/subscribe topic1 topic2"} {
-		if got := h.Regex().FindString(text); got == "" {
-			t.Fatalf("❌ Regex().FindString(%q) = %q, want a matched command", text, got)
-		}
+	name, args, ok := h.Match("/subscriptions")
+	if !ok || name != "/subscriptions" || len(args) != 0 {
+		t.Fatalf("❌ Match(/subscriptions) = (%q, %v, %v), want the exact command",
+			name, args, ok)
 	}
-	if got := h.Regex().FindString("hello"); got != "" {
-		t.Fatalf("❌ Regex().FindString(hello) = %q, want empty", got)
+
+	name, args, ok = h.Match("/subscribe topic1  topic2")
+	if !ok || name != "/subscribe" || !slices.Equal(args, []string{"topic1", "topic2"}) {
+		t.Fatalf("❌ Match(/subscribe ...) = (%q, %v, %v)", name, args, ok)
+	}
+
+	if _, _, ok := h.Match("/sub"); ok {
+		t.Fatal("❌ Match(/sub) matched a prefix, want an exact command")
+	}
+	if _, _, ok := h.Match("hello"); ok {
+		t.Fatal("❌ Match(hello) matched, want no command")
+	}
+}
+
+func TestHandlersManifestCarriesTypes(t *testing.T) {
+	t.Parallel()
+
+	h := NewHandlers()
+	h.Set("/ping", "ping the bot", "", nil)
+	h.SetType("/start", protocol.GhostBot_START, "start the bot", "", nil)
+
+	manifest := h.Manifest("ghost-room-bot-test")
+	if manifest.GetRoom() != "ghost-room-bot-test" {
+		t.Fatalf("❌ manifest room = %q", manifest.GetRoom())
+	}
+
+	commands := manifest.GetCommands()
+	if len(commands) != 2 {
+		t.Fatalf("❌ len(commands) = %d, want 2", len(commands))
+	}
+	if commands[0].GetName() != "/ping" || commands[0].GetType() != protocol.GhostBot_CUSTOM {
+		t.Fatalf("❌ first command = %+v, want /ping with CUSTOM", commands[0])
+	}
+	if commands[1].GetName() != "/start" || commands[1].GetType() != protocol.GhostBot_START {
+		t.Fatalf("❌ second command = %+v, want /start with START", commands[1])
+	}
+}
+
+func TestHandlersUnknownTypeFallsBackToCustom(t *testing.T) {
+	t.Parallel()
+
+	h := NewHandlers()
+	h.SetType("/bad", protocol.GhostBot_Type(99), "bad", "", nil)
+
+	commands := h.Manifest("").GetCommands()
+	if len(commands) != 1 || commands[0].GetType() != protocol.GhostBot_CUSTOM {
+		t.Fatalf("❌ command type = %+v, want CUSTOM", commands)
 	}
 }
 

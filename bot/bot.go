@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"sync"
 	"time"
 
@@ -102,7 +101,6 @@ type Bot struct {
 	// deviceList applies the signed account device lists of saved contacts.
 	deviceList *devicelist.Model
 
-	known    *regexp.Regexp
 	handlers *handlers.Handlers
 
 	// options
@@ -167,20 +165,26 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 
 	// basic commands:
 	handlers := handlers.NewHandlers()
-	handlers.Set("/update", "update bot spec", "", b.Meet)
-	handlers.Set("/subscribe", "subscribe to list of topics", "topics", b.Subscribe)
-	handlers.Set("/unsubscribe", "unsubscribe from topics", "topics", b.Unsubscribe)
-	handlers.Set("/subscriptions", "list of subscriptions", "", b.Subscriptions)
-	handlers.Set("/help", "list of commands", "", b.Help)
-	handlers.Set(startCommand, "start the bot", "", b.Start)
-	handlers.Set("/stop", "stop the bot", "", b.Stop)
+	handlers.SetType("/update", protocol.GhostBot_UPDATE,
+		"update bot spec", "", b.Meet)
+	handlers.SetType("/subscribe", protocol.GhostBot_SUBSCRIBE,
+		"subscribe to list of topics", "topics", b.Subscribe)
+	handlers.SetType("/unsubscribe", protocol.GhostBot_UNSUBSCRIBE,
+		"unsubscribe from topics", "topics", b.Unsubscribe)
+	handlers.SetType("/subscriptions", protocol.GhostBot_SUBSCRIPTIONS,
+		"list of subscriptions", "", b.Subscriptions)
+	handlers.SetType("/help", protocol.GhostBot_HELP,
+		"list of commands", "", b.Help)
+	handlers.SetType(startCommand, protocol.GhostBot_START,
+		"start the bot", "", b.Start)
+	handlers.SetType("/stop", protocol.GhostBot_STOP,
+		"stop the bot", "", b.Stop)
 
 	// handle message types: only the ack is built in, the content messages are
 	// acknowledged and a text handler is registered by the bot itself (SetReply).
 	handlers.SetReplyOn(protocol.GhostMessage_ACK, b.OnAck)
 
 	b.handlers = handlers
-	b.known = handlers.Regex()
 
 	// functionality:
 	b.subs = subscriptions.NewService(b.store)
@@ -210,7 +214,6 @@ func (b *Bot) SetGreetings(hello string) {
 // SetCommand registers a bot command handler.
 func (b *Bot) SetCommand(cmd, desc, arg string, action handlers.Action) {
 	b.handlers.Set(cmd, desc, arg, action)
-	b.known = b.handlers.Regex()
 }
 
 // SetReply registers the handler of a message type, so a bot can answer
@@ -307,16 +310,25 @@ func (b *Bot) handleStream(s network.Stream) {
 		return
 	}
 
+	// The typed bot frames are the bot protocol: START records the sender,
+	// STOP drops the user, SUBSCRIBE/UNSUBSCRIBE change the topic filter and
+	// CUSTOM dispatches a bot-specific command. They are control data, so a
+	// stranger gets neither a greeting nor an implicit roster entry.
+	if msg.GetType() == protocol.GhostMessage_BOT {
+		b.handleBotFrame(msg, ghostID, peerID)
+		return
+	}
+
 	matched := ""
 	if msg.GetType() == protocol.GhostMessage_TEXT {
-		matched = b.known.FindString(msg.GetText())
-		if err := b.joinOnStart(matched, ghostID, peerID); err != nil {
-			logger.Fail("failed to add the user to the roster", "error", err)
-			return
-		}
+		matched, _, _ = b.handlers.Match(msg.GetText())
 		if matched == startCommand {
-			go b.broadcastDeviceListTo(context.Background(), ghostID)
-			go b.sendDeviceListToPeer(context.Background(), types.PeerID(peerID.String()))
+			if err := b.start(msg, ghostID, peerID); err != nil {
+				logger.Fail("failed to add the user to the roster", "error", err)
+				return
+			}
+			b.acknowledge(msg, ghostID, peerID)
+			return
 		}
 	}
 
@@ -350,6 +362,67 @@ func (b *Bot) handleStream(s network.Stream) {
 	if contentType(msg.GetType()) {
 		b.acknowledge(msg, ghostID, peerID)
 	}
+}
+
+// handleBotFrame routes one typed bot protocol frame. START records the sender
+// and publishes the manifest, STOP drops the user, SUBSCRIBE/UNSUBSCRIBE change
+// the topic filter, and CUSTOM dispatches a bot-specific command by name.
+func (b *Bot) handleBotFrame(msg *protocol.GhostMessage, ghostID types.GhostID, peerID peer.ID) {
+	frame := BotFrame(msg)
+	if frame == nil {
+		return
+	}
+
+	switch frame.GetType() {
+	case protocol.GhostBot_START:
+		if err := b.start(msg, ghostID, peerID); err != nil {
+			logger.Fail("failed to add the user to the roster", "error", err)
+			return
+		}
+	case protocol.GhostBot_STOP:
+		if !b.roster.Saved(ghostID) {
+			return
+		}
+		b.Stop(msg)
+	case protocol.GhostBot_SUBSCRIBE:
+		if !b.roster.Saved(ghostID) {
+			return
+		}
+		b.Subscribe(msg)
+	case protocol.GhostBot_UNSUBSCRIBE:
+		if !b.roster.Saved(ghostID) {
+			return
+		}
+		b.Unsubscribe(msg)
+	case protocol.GhostBot_SUBSCRIPTIONS:
+		if !b.roster.Saved(ghostID) {
+			return
+		}
+		b.Subscriptions(msg)
+	case protocol.GhostBot_HELP:
+		if !b.roster.Saved(ghostID) {
+			return
+		}
+		b.Help(msg)
+	case protocol.GhostBot_UPDATE:
+		if !b.roster.Saved(ghostID) {
+			return
+		}
+		b.Meet(msg)
+	case protocol.GhostBot_CUSTOM:
+		if !b.roster.Saved(ghostID) {
+			return
+		}
+		cmd := b.handlers.Get(frame.GetCommand().GetName())
+		if cmd == nil {
+			return
+		}
+		cmd(msg)
+	default:
+		return
+	}
+
+	b.acknowledge(msg, ghostID, peerID)
 }
 
 // sendHello answers a stranger with the greeting that asks for /start, straight
@@ -427,6 +500,20 @@ func (b *Bot) sendToPeer(peerID peer.ID, text string) {
 	}
 }
 
+// start is the only place a client joins the bot roster: it records the sender,
+// sends the bot device list (the certificate exchange) and answers with the
+// MEET update and manifest. The typed START frame and the legacy text /start
+// command share this path.
+func (b *Bot) start(msg *protocol.GhostMessage, ghostID types.GhostID, peerID peer.ID) error {
+	if err := b.joinOnStart(ghostID, peerID); err != nil {
+		return err
+	}
+	go b.broadcastDeviceListTo(context.Background(), ghostID)
+	go b.sendDeviceListToPeer(context.Background(), types.PeerID(peerID.String()))
+	b.Start(msg)
+	return nil
+}
+
 // joinOnStart records the sender of a /start message in the roster: the bot
 // answers the users it has saved, and the GhostID of a peer the bot does not
 // know has no peer address at all, so without the record /start has nowhere to
@@ -435,8 +522,8 @@ func (b *Bot) sendToPeer(peerID peer.ID, text string) {
 // collect strangers — and /stop drops the contact with the rest of its data
 // again. The node comes from the stream, and the account ID is the one
 // protocol.Read has matched against that node.
-func (b *Bot) joinOnStart(command string, ghostID types.GhostID, peerID peer.ID) error {
-	if command != startCommand || b.roster.Saved(ghostID) {
+func (b *Bot) joinOnStart(ghostID types.GhostID, peerID peer.ID) error {
+	if b.roster.Saved(ghostID) {
 		return nil
 	}
 	return b.roster.Add(ghostID, types.PeerID(peerID.String()), false)

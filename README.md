@@ -112,6 +112,9 @@ start, starts the libp2p host and registers the built-in commands. `RunForever`
 announces the bot, serves the bot and chat streams and blocks until the context
 is cancelled.
 
+`NewBot` advertises `/ghost/bot/2.0.0` for typed bot frames. `SendManifest`
+sends the typed manifest, and the client renders its command menu from it.
+
 Start the messenger client (the web client is handy for a second local peer) and
 find the bot through the global room: it appears as a normal contact. Send it a
 text message and it echoes, send `/ping` and it answers `pong`.
@@ -147,6 +150,15 @@ incoming `bot.GhostMessageType` — `bot.GhostMessageText`, `bot.GhostMessageAck
 `bot.GhostMessageMeetRequest` and the other types. A handler receives the whole
 `*bot.GhostMessage`.
 
+The built-in mechanics also travel as typed `bot` frames: a client that received
+the typed manifest sends `START`, `STOP`, `SUBSCRIBE`, `UNSUBSCRIBE`,
+`SUBSCRIPTIONS`, `HELP` and `UPDATE` frames, and the bot routes them to the
+matching handlers. `SetCommand` registers a custom command (`CUSTOM`);
+`SetType` registers a mechanic and the type the manifest advertises.
+`bot.CommandArgs(msg)` returns the arguments of either a typed frame or a text
+command, so a handler does not split the message text itself. The text path
+stays for commands typed by hand.
+
 Note that the `/help`, `/start`, `/stop`, `/update`, `/subscribe`,
 `/unsubscribe` and `/subscriptions` commands stay registered and win over the
 text handler: a message that matches a command runs that command and is
@@ -159,10 +171,10 @@ can store the bot as a contact. The handshake alone does not add the client to
 the bot roster. The client then sends `/start`; the bot records the sender
 account and the node the message came from right before the `/start` handler
 runs, because the GhostID of a client the bot has not saved has no peer address
-and the manifest would have nowhere to go. Only `/start` joins the roster — a
-client keeps every peer it meets because otherwise it has nobody to write to,
-while a bot would collect strangers. `/start` and `/update` announce the current
-bot name with `MEET_UPDATE` before the manifest.
+and the manifest would have nowhere to go. Only `/start`, or its typed `START`
+frame, joins the roster — a client keeps every peer it meets because otherwise
+it has nobody to write to, while a bot would collect strangers. `/start` and
+`/update` announce the current bot name with `MEET_UPDATE` before the manifest.
 
 `InviteLink` returns the same contact as a shareable `ghost://add` link, so a
 bot can print it at startup and a client can add the bot without finding it in
@@ -180,18 +192,19 @@ same and clients verify its replies the same way.
 A text, HTML or image message of a user the bot has saved is answered with an
 acknowledgement, so the sender sees the delivery — a recognized command after
 its reply. The service messages (`ack`, `meet_request`, `meet_accept`,
-`meet_decline`, `meet_update`, `meet_ack`, `subscribe`, `unsubscribe`, `spec`)
-drive the UI of the sender instead. Any message of a user the bot does not know
-gets the greeting that asks for `/start`, delivered straight to the peer of the
-message and without saving the user; the notice about a throttled message of a
-stranger goes the same way. The legacy `meet` type is kept for old clients and
-is exposed as deprecated `bot.GhostMessageMeet`; new clients send the explicit
-`MEET_*` types.
+`meet_decline`, `meet_update`, `meet_ack`, `subscribe`, `unsubscribe`, `bot`)
+drive the UI of the sender instead. A content message of a user the bot
+does not know gets the greeting that asks for `/start`, delivered straight to
+the peer of the message and without saving the user; a typed bot frame of a
+stranger is control data and gets neither the greeting nor an implicit roster
+entry. The notice about a throttled message of a stranger goes the same way.
+The legacy `meet` type is kept for old clients and is exposed as deprecated
+`bot.GhostMessageMeet`; new clients send the explicit `MEET_*` types.
 
 `/stop` sends the unsubscribe control and the farewell while the address is
 still known, and then drops everything the bot holds about the user: the
 contact, the subscriptions, the notifications and the pushes that were waiting
-for an ack, and the read cursor; the client drops the bot spec when it gets
+for an ack, and the read cursor; the client drops the bot manifest when it gets
 that unsubscribe.
 
 ### Throttling

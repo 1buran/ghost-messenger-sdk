@@ -98,14 +98,7 @@ func (b *Bot) Subscribe(msg *protocol.GhostMessage) {
 	}
 	_ = b.subs.RegisterSubscribeNotify(subID, user)
 
-	topics, ok := strings.CutPrefix(msg.GetText(), "/subscribe")
-	if !ok {
-		return
-	}
-
-	for topic := range strings.SplitSeq(topics, " ") {
-		topic = strings.TrimSpace(topic)
-
+	for _, topic := range CommandArgs(msg) {
 		if topic == "" {
 			continue // todo: think about wildcard case "*"
 		}
@@ -126,14 +119,7 @@ func (b *Bot) Unsubscribe(msg *protocol.GhostMessage) {
 		return
 	}
 
-	topics, ok := strings.CutPrefix(msg.GetText(), "/unsubscribe")
-	if !ok {
-		return
-	}
-
-	for topic := range strings.SplitSeq(topics, " ") {
-		topic = strings.TrimSpace(topic)
-
+	for _, topic := range CommandArgs(msg) {
 		if topic == "" {
 			continue // todo: think about wildcard case "*"
 		}

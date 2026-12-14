@@ -1,9 +1,7 @@
 package bot
 
 import (
-	"bytes"
-	"encoding/base64"
-
+	"github.com/1buran/ghost-messenger/protocol"
 	"github.com/1buran/ghost-messenger/types"
 )
 
@@ -24,18 +22,21 @@ func (b *Bot) SendHTML(html string, to types.GhostID) (string, error) {
 	return b.im.SendRawHTML(html, to)
 }
 
-// SendManifest sends the bot command manifest to the contact.
+// SendManifest sends the typed command manifest to the contact.
 func (b *Bot) SendManifest(to types.GhostID) {
-	var manifest bytes.Buffer
-	manifest.Grow(512)
-
-	if err := Templates.ExecuteTemplate(
-		&manifest, "commands.txt", b.handlersTemplateContext()); err != nil {
-		logger.Fail("failed to get manifest", "error", err)
+	manifest := b.handlers.Manifest(b.room)
+	if err := protocol.ValidBotManifest(manifest); err != nil {
+		logger.Fail("failed to build the bot manifest", "to", to, "error", err)
 		return
 	}
 
-	encoded := base64.StdEncoding.EncodeToString(manifest.Bytes())
-	b.im.SendBotManifest(encoded, to)
+	frame := &protocol.GhostBot{
+		Type:     protocol.GhostBot_MANIFEST,
+		Manifest: manifest,
+	}
+	if err := b.im.SendBotFrame(frame, to); err != nil {
+		logger.Fail("failed to send the bot manifest", "to", to, "error", err)
+		return
+	}
 	logger.Debug("bot manifest sent", "to", to)
 }
