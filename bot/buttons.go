@@ -15,6 +15,17 @@ const (
 	maxButtonCommand = 256
 )
 
+// ButtonVariant selects the accent color of a button.
+type ButtonVariant string
+
+// Button accent variants. The zero value and ButtonDefault use the bot accent.
+const (
+	ButtonDefault ButtonVariant = "default"
+	ButtonSuccess ButtonVariant = "success"
+	ButtonDanger  ButtonVariant = "danger"
+	ButtonNeutral ButtonVariant = "neutral"
+)
+
 // Button is one quick-command button embedded in an HTML message of a bot.
 type Button struct {
 	// Label is the text shown on the button. It must be non-empty and fit on a
@@ -23,6 +34,10 @@ type Button struct {
 	// Command is the bot command sent when the user clicks the button. It must
 	// start with a slash and name a registered bot command.
 	Command string
+	// Variant selects the accent color of the button. The zero value uses the
+	// bot accent; ButtonSuccess, ButtonDanger and ButtonNeutral pick another
+	// one.
+	Variant ButtonVariant
 }
 
 // ButtonsHTML validates the buttons and renders them as an HTML row to embed
@@ -43,8 +58,17 @@ func (b *Bot) ButtonsHTML(buttons ...Button) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("failed to render button %d: %w", i, err)
 		}
+		variant, err := buttonVariantClass(button.Variant)
+		if err != nil {
+			return "", fmt.Errorf("failed to render button %d: %w", i, err)
+		}
 
-		buf.WriteString(`<button type="button" class="bot-button" value="`)
+		buf.WriteString(`<button type="button" class="bot-button`)
+		if variant != "" {
+			buf.WriteString(" ")
+			buf.WriteString(variant)
+		}
+		buf.WriteString(`" value="`)
 		buf.WriteString(html.EscapeString(command))
 		buf.WriteString(`">`)
 		buf.WriteString(html.EscapeString(label))
@@ -53,6 +77,19 @@ func (b *Bot) ButtonsHTML(buttons ...Button) (string, error) {
 	buf.WriteString(`</div>`)
 
 	return buf.String(), nil
+}
+
+// buttonVariantClass validates variant and returns the extra CSS class of the
+// button, or an empty string for the default accent.
+func buttonVariantClass(variant ButtonVariant) (string, error) {
+	switch variant {
+	case "", ButtonDefault:
+		return "", nil
+	case ButtonSuccess, ButtonDanger, ButtonNeutral:
+		return string(variant), nil
+	default:
+		return "", fmt.Errorf("button variant %q is unknown", variant)
+	}
 }
 
 func (b *Bot) validateButton(button Button) (label, command string, err error) {

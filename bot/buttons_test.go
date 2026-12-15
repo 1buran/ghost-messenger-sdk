@@ -46,6 +46,30 @@ func TestButtonsHTMLRendersRow(t *testing.T) {
 	}
 }
 
+func TestButtonsHTMLVariants(t *testing.T) {
+	t.Parallel()
+
+	b := newButtonsBot()
+	got, err := b.ButtonsHTML(
+		Button{Label: "ok", Command: "/search --next", Variant: ButtonSuccess},
+		Button{Label: "del", Command: "/search --prev", Variant: ButtonDanger},
+		Button{Label: "neutral", Command: "/search", Variant: ButtonNeutral},
+		Button{Label: "default", Command: "/search", Variant: ButtonDefault},
+	)
+	if err != nil {
+		t.Fatalf("❌ ButtonsHTML() error = %v, want nil", err)
+	}
+	want := `<div class="bot-buttons">` +
+		`<button type="button" class="bot-button success" value="/search --next">ok</button>` +
+		`<button type="button" class="bot-button danger" value="/search --prev">del</button>` +
+		`<button type="button" class="bot-button neutral" value="/search">neutral</button>` +
+		`<button type="button" class="bot-button" value="/search">default</button>` +
+		`</div>`
+	if got != want {
+		t.Fatalf("❌ ButtonsHTML() = %q, want %q", got, want)
+	}
+}
+
 func TestButtonsHTMLEscapesContent(t *testing.T) {
 	t.Parallel()
 
@@ -149,6 +173,11 @@ func TestButtonsHTMLValidation(t *testing.T) {
 			name:   "unregistered command",
 			button: Button{Label: "next", Command: "/missing"},
 			want:   `button command "/missing" is not registered`,
+		},
+		{
+			name:   "unknown variant",
+			button: Button{Label: "next", Command: "/search", Variant: "warning"},
+			want:   `button variant "warning" is unknown`,
 		},
 	}
 

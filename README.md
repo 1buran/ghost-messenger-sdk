@@ -253,6 +253,13 @@ if err != nil {
 _, _ = b.SendHTML("<b>hi</b>"+nav, msg.SenderID())
 ```
 
+`Button.Variant` picks the accent: `ButtonDefault` uses the bot accent,
+`ButtonSuccess` is green, `ButtonDanger` is red and `ButtonNeutral` is slate:
+
+```go
+bot.Button{Label: "next", Command: "/search --next", Variant: bot.ButtonSuccess}
+```
+
 A send reaches a user the bot has saved in the roster: the address of a
 `GhostID` is what `/start` records for it. The bot acknowledges the text, HTML
 and image messages of such a user itself, so `SendAck` is for the cases a

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bot.Button.Variant` and the `ButtonDefault`, `ButtonSuccess`, `ButtonDanger`
+  and `ButtonNeutral` constants choose the accent color of a quick-command
+  button.
+
+### Changed
+
+- The required core version is now v0.38.0, which adds the button accent
+  variants.
+
 ## [v0.11.0] - 2026-12-15
 
 ### Added
