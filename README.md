@@ -235,6 +235,24 @@ _, _ = b.SendHTML("<b>hi</b>", msg.SenderID())    // HTML, sanitized by the clie
 b.SendManifest(msg.SenderID())                    // the bot command manifest
 ```
 
+An HTML reply can carry quick-command buttons: a click sends the command from
+the user account, the same way a command selected from the bot menu is sent.
+`ButtonsHTML` validates that every command names a registered bot command,
+rejects control characters and long content, and escapes the label and the
+command before rendering:
+
+```go
+nav, err := b.ButtonsHTML(
+	bot.Button{Label: "prev", Command: "/search --prev"},
+	bot.Button{Label: "next", Command: "/search --next"},
+)
+if err != nil {
+	logger.Fail("failed to render buttons", "error", err)
+	return
+}
+_, _ = b.SendHTML("<b>hi</b>"+nav, msg.SenderID())
+```
+
 A send reaches a user the bot has saved in the roster: the address of a
 `GhostID` is what `/start` records for it. The bot acknowledges the text, HTML
 and image messages of such a user itself, so `SendAck` is for the cases a

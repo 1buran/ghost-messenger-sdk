@@ -27,6 +27,15 @@ func (e *EchoBot) Pong(msg *bot.GhostMessage) {
 }
 
 func (e *EchoBot) TestHtml(msg *bot.GhostMessage) {
+	buttons, err := e.ButtonsHTML(
+		bot.Button{Label: "PING", Command: "/ping"},
+		bot.Button{Label: "HTML", Command: "/html"},
+	)
+	if err != nil {
+		logger.Fail("failed to render buttons", "error", err)
+		return
+	}
+
 	_, _ = e.SendHTML(`<div class="flex flex-col gap-2 border-l border-ghost-rust/50 pl-3 my-2">
   <div class="flex items-center gap-2 text-ghost-rust font-bold">
     <i data-lucide="terminal" class="w-4 h-4"></i>
@@ -35,12 +44,7 @@ func (e *EchoBot) TestHtml(msg *bot.GhostMessage) {
   <div class="text-[0.7rem] opacity-80 leading-relaxed">
     <p>⚡ <span class="text-ghost-neon">STATUS:</span> <span class="bg-green-900/30 px-1 text-green-400">ACTIVE</span></p>
     <p>🔗 <span class="text-ghost-neon">PEERS:</span> 12_CONNECTED</p>
-  </div>
-  <div class="mt-1 flex gap-2">
-    <button class="text-[0.6rem] border border-ghost-rust/40 px-2 py-0.5 hover:bg-ghost-rust/20 transition-all">/SYNC</button>
-    <button class="text-[0.6rem] border border-ghost-rust/40 px-2 py-0.5 hover:bg-ghost-rust/20 transition-all">/LOGS</button>
-  </div>
-</div>`, msg.SenderID())
+  </div>`+buttons+`</div>`, msg.SenderID())
 }
 
 // logger reports the start-up failures of the example bot.

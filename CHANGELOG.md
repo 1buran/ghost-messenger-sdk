@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bot.Button` and `(*Bot).ButtonsHTML` render validated quick-command buttons
+  in HTML replies; a click sends the command as a typed bot command, like the
+  bot menu.
+
+### Changed
+
+- The required core version is now v0.37.0, which allows bot HTML buttons in
+  the sanitizer and the web client.
+
 ## [v0.10.0] - 2026-12-14
 
 ### Backward Incompatible Changes
