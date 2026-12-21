@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The required core version is now v0.43.1 with updated Go and web
+  dependencies; libp2p is updated to v0.55.0 and libp2p-kad-dht to v0.43.1.
+
 ## [v0.12.0] - 2026-12-15
 
 ### Added
