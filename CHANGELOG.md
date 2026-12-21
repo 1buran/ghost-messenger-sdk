@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.12.1] - 2026-12-21
+
 ### Changed
 
 - The required core version is now v0.43.1 with updated Go and web
