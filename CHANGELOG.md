@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest for the client's red shield accent, and are refused at runtime for
   every other sender; `(*Bot).IsAdmin` reports the admin status.
 
+### Changed
+
+- The required core version is now v0.47.0, which carries the command access
+  levels in the bot manifest and renders admin commands grouped at the end of
+  the web bot menu under an `ADMIN COMMANDS` heading in red with a
+  `shield-cog-corner` icon.
+
 ## [v0.12.2] - 2026-12-27
 
 ### Changed
