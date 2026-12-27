@@ -120,16 +120,21 @@ type Bot struct {
 	// stop their background goroutines on it.
 	stop <-chan struct{}
 
-	// todo: admins of bots have special privileges (broadcast to all users,
-	// incident notifications); keep the field disabled until that feature is
-	// designed.
-	// admins []types.GhostID
+	// admins is the set of account IDs that may see and run admin commands.
+	admins map[types.GhostID]struct{}
 }
 
-func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
+// NewBot creates a bot with the given name and storage path. admins are the
+// account IDs allowed to see and run admin commands; the bot does not persist
+// the list and takes it from the caller on every start.
+func NewBot(ctx context.Context, name, storagePath string, admins ...types.GhostID) (b *Bot, err error) {
 	b = &Bot{
 		name: name, room: roomPrefix + name, stop: ctx.Done(),
 		deviceListSent: new(sync.Map),
+		admins:         make(map[types.GhostID]struct{}, len(admins)),
+	}
+	for _, admin := range admins {
+		b.admins[admin] = struct{}{}
 	}
 
 	var privKey crypto.PrivKey
@@ -166,19 +171,19 @@ func NewBot(ctx context.Context, name, storagePath string) (b *Bot, err error) {
 	// basic commands:
 	handlers := handlers.NewHandlers()
 	handlers.SetType("/update", protocol.GhostBot_UPDATE,
-		"update bot spec", "", b.Meet)
+		"update bot spec", "", Public, b.Meet)
 	handlers.SetType("/subscribe", protocol.GhostBot_SUBSCRIBE,
-		"subscribe to list of topics", "topics", b.Subscribe)
+		"subscribe to list of topics", "topics", Public, b.Subscribe)
 	handlers.SetType("/unsubscribe", protocol.GhostBot_UNSUBSCRIBE,
-		"unsubscribe from topics", "topics", b.Unsubscribe)
+		"unsubscribe from topics", "topics", Public, b.Unsubscribe)
 	handlers.SetType("/subscriptions", protocol.GhostBot_SUBSCRIPTIONS,
-		"list of subscriptions", "", b.Subscriptions)
+		"list of subscriptions", "", Public, b.Subscriptions)
 	handlers.SetType("/help", protocol.GhostBot_HELP,
-		"list of commands", "", b.Help)
+		"list of commands", "", Public, b.Help)
 	handlers.SetType(startCommand, protocol.GhostBot_START,
-		"start the bot", "", b.Start)
+		"start the bot", "", Public, b.Start)
 	handlers.SetType("/stop", protocol.GhostBot_STOP,
-		"stop the bot", "", b.Stop)
+		"stop the bot", "", Public, b.Stop)
 
 	// handle message types: only the ack is built in, the content messages are
 	// acknowledged and a text handler is registered by the bot itself (SetReply).
@@ -211,9 +216,10 @@ func (b *Bot) SetGreetings(hello string) {
 	b.hello = Policy.Sanitize(hello)
 }
 
-// SetCommand registers a bot command handler.
-func (b *Bot) SetCommand(cmd, desc, arg string, action handlers.Action) {
-	b.handlers.Set(cmd, desc, arg, action)
+// SetCommand registers a bot command handler with the given access level.
+// Admin commands are shown only to the bot admins and run only for them.
+func (b *Bot) SetCommand(cmd, desc, arg string, access BotAccess, action handlers.Action) {
+	b.handlers.Set(cmd, desc, arg, access, action)
 }
 
 // SetReply registers the handler of a message type, so a bot can answer
@@ -223,10 +229,25 @@ func (b *Bot) SetReply(typ GhostMessageType, action handlers.Action) {
 	b.handlers.SetReplyOn(typ, action)
 }
 
-func (b *Bot) handlersTemplateContext() []map[string]string {
+// IsAdmin reports whether account is in the bot's admin list.
+func (b *Bot) IsAdmin(account types.GhostID) bool {
+	_, ok := b.admins[account]
+	return ok
+}
+
+// allowed reports whether account may run the command: public commands are
+// open to every saved user, admin commands to the bot admins only.
+func (b *Bot) allowed(cmd string, account types.GhostID) bool {
+	return !b.handlers.IsAdmin(cmd) || b.IsAdmin(account)
+}
+
+func (b *Bot) handlersTemplateContext(admin bool) []map[string]string {
 	all := b.handlers.AllCommands()
 	info := make([]map[string]string, 0, len(all))
 	for _, cmd := range all {
+		if !admin && b.handlers.IsAdmin(cmd) {
+			continue
+		}
 		info = append(info,
 			map[string]string{"Cmd": cmd, "Arg": b.handlers.Arg(cmd),
 				"Desc": b.handlers.Desc(cmd)})
@@ -345,7 +366,11 @@ func (b *Bot) handleStream(s network.Stream) {
 		return
 	}
 	if cmd := b.handlers.Get(matched); cmd != nil {
-		cmd(msg) // command is known, run cmd handler
+		if b.allowed(matched, ghostID) {
+			cmd(msg) // command is known, run cmd handler
+		} else {
+			logger.Warn("admin command denied", "command", matched, "user", ghostID)
+		}
 		b.acknowledge(msg, ghostID, peerID)
 		return
 	}
@@ -413,8 +438,13 @@ func (b *Bot) handleBotFrame(msg *protocol.GhostMessage, ghostID types.GhostID, 
 		if !b.roster.Saved(ghostID) {
 			return
 		}
-		cmd := b.handlers.Get(frame.GetCommand().GetName())
+		name := frame.GetCommand().GetName()
+		cmd := b.handlers.Get(name)
 		if cmd == nil {
+			return
+		}
+		if !b.allowed(name, ghostID) {
+			logger.Warn("admin command denied", "command", name, "user", ghostID)
 			return
 		}
 		cmd(msg)
@@ -642,15 +672,6 @@ func (b *Bot) WithThrottle(maxUsers int, delay time.Duration) (_ *Bot, err error
 	}
 	return b, nil
 }
-
-// todo: WithAdmins registers the contacts that receive the incident
-// notifications and may use the bot privileges (for example, broadcast a
-// message to all the users); keep it disabled until that feature is designed.
-//
-// func (b *Bot) WithAdmins(admins ...types.GhostID) *Bot {
-// 	b.admins = append(b.admins, admins...)
-// 	return b
-// }
 
 func (b *Bot) StartNews() {
 	logger.Success("starting news")

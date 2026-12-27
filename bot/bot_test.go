@@ -26,10 +26,10 @@ import (
 // newTestBot creates a bot on a temporary storage and registers the stream
 // handlers of RunForever, without the DHT announce: a test talks to it over a
 // direct connection.
-func newTestBot(t *testing.T, name string) *Bot {
+func newTestBot(t *testing.T, name string, admins ...types.GhostID) *Bot {
 	t.Helper()
 
-	b, err := NewBot(t.Context(), name, t.TempDir())
+	b, err := NewBot(t.Context(), name, t.TempDir(), admins...)
 	if err != nil {
 		t.Fatalf("❌ failed to create the bot: %v", err)
 	}
@@ -805,7 +805,7 @@ func TestTypedCustomCommandIsDispatched(t *testing.T) {
 	c.waitFor(t, protocol.GhostMessage_BOT)
 
 	got := make(chan []string, 1)
-	b.SetCommand("/ping", "ping the bot", "arg", func(msg *protocol.GhostMessage) {
+	b.SetCommand("/ping", "ping the bot", "arg", Public, func(msg *protocol.GhostMessage) {
 		got <- CommandArgs(msg)
 	})
 
@@ -1112,4 +1112,153 @@ func TestAckDoesNotTriggerAnotherDeviceList(t *testing.T) {
 			t.Fatal("❌ an ACK triggered another bot device list")
 		}
 	}
+}
+
+// TestAdminCommandsAreVisibleToAdminsOnly covers the per-recipient manifest:
+// an admin gets admin commands marked ADMIN, a regular user does not get them
+// at all, and /help hides them from the regular user too.
+func TestAdminCommandsAreVisibleToAdminsOnly(t *testing.T) {
+	admin := newTestClient(t)
+	b := newTestBot(t, "Echo", admin.id)
+	b.SetCommand("/ping", "ping the bot", "", Public, func(*protocol.GhostMessage) {})
+	b.SetCommand("/ban", "ban a user", "user", Admin, func(*protocol.GhostMessage) {})
+
+	admin.connect(t, b)
+	admin.sendText(t, b, "/start")
+	adminManifest := waitForManifest(t, admin)
+	if cmd := findCommand(adminManifest, "/ban"); cmd == nil || cmd.GetAccess() != protocol.GhostBotManifest_ADMIN {
+		t.Fatalf("❌ admin manifest has no ADMIN /ban: %+v", adminManifest.GetCommands())
+	}
+	if cmd := findCommand(adminManifest, "/ping"); cmd == nil || cmd.GetAccess() != protocol.GhostBotManifest_PUBLIC {
+		t.Fatalf("❌ admin manifest has no PUBLIC /ping: %+v", adminManifest.GetCommands())
+	}
+
+	admin.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_HELP})
+	if help := admin.waitForTextPrefix(t, "Hello! I am Echo bot!"); !strings.Contains(help.GetText(), "/ban") {
+		t.Fatalf("❌ admin help = %q, want the admin command", help.GetText())
+	}
+
+	user := newTestClient(t)
+	user.connect(t, b)
+	user.sendText(t, b, "/start")
+	userManifest := waitForManifest(t, user)
+	if findCommand(userManifest, "/ban") != nil {
+		t.Fatalf("❌ regular manifest leaks the admin command: %+v", userManifest.GetCommands())
+	}
+	if findCommand(userManifest, "/ping") == nil {
+		t.Fatalf("❌ regular manifest has no public command: %+v", userManifest.GetCommands())
+	}
+
+	user.sendBot(t, b, &protocol.GhostBot{Type: protocol.GhostBot_HELP})
+	if help := user.waitForTextPrefix(t, "Hello! I am Echo bot!"); strings.Contains(help.GetText(), "/ban") {
+		t.Fatalf("❌ regular help leaks the admin command: %q", help.GetText())
+	}
+}
+
+// TestAdminCommandRequiresAdmin covers the runtime check on both dispatch
+// paths: the admin command is refused for a regular user and runs for an admin.
+func TestAdminCommandRequiresAdmin(t *testing.T) {
+	admin := newTestClient(t)
+	b := newTestBot(t, "Echo", admin.id)
+	called := make(chan struct{}, 4)
+	b.SetCommand("/ban", "ban a user", "", Admin, func(*protocol.GhostMessage) {
+		called <- struct{}{}
+	})
+
+	user := newTestClient(t)
+	user.connect(t, b)
+	user.sendText(t, b, "/start")
+	waitForManifest(t, user)
+
+	user.sendBot(t, b, &protocol.GhostBot{
+		Type:    protocol.GhostBot_CUSTOM,
+		Command: &protocol.GhostBotCommand{Name: "/ban"},
+	})
+	user.sendText(t, b, "/ban")
+	select {
+	case <-called:
+		t.Fatal("❌ the admin command ran for a regular user")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	admin.connect(t, b)
+	admin.sendText(t, b, "/start")
+	waitForManifest(t, admin)
+
+	admin.sendBot(t, b, &protocol.GhostBot{
+		Type:    protocol.GhostBot_CUSTOM,
+		Command: &protocol.GhostBotCommand{Name: "/ban"},
+	})
+	select {
+	case <-called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("❌ the admin command did not run for the admin")
+	}
+
+	admin.sendText(t, b, "/ban")
+	select {
+	case <-called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("❌ the admin command did not run for the admin as text")
+	}
+}
+
+// TestAdminAccountWorksFromAnotherDevice covers the account-level admin list:
+// another device of the admin account gets the admin manifest and may run the
+// admin command, because the bot keys privileges by the verified account ID.
+func TestAdminAccountWorksFromAnotherDevice(t *testing.T) {
+	primary := newTestClient(t)
+	second := newTestClientFor(t, primary.account)
+	b := newTestBot(t, "Echo", primary.id)
+
+	called := make(chan struct{}, 1)
+	b.SetCommand("/ban", "ban a user", "", Admin, func(*protocol.GhostMessage) {
+		called <- struct{}{}
+	})
+
+	second.connect(t, b)
+	second.sendText(t, b, "/start")
+	manifest := waitForManifest(t, second)
+	if cmd := findCommand(manifest, "/ban"); cmd == nil || cmd.GetAccess() != protocol.GhostBotManifest_ADMIN {
+		t.Fatalf("❌ another device lost the admin manifest: %+v", manifest.GetCommands())
+	}
+
+	second.sendBot(t, b, &protocol.GhostBot{
+		Type:    protocol.GhostBot_CUSTOM,
+		Command: &protocol.GhostBotCommand{Name: "/ban"},
+	})
+	select {
+	case <-called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("❌ the admin command did not run from another device of the admin account")
+	}
+}
+
+// waitForManifest reads the answers of the bot until it sends the manifest.
+func waitForManifest(t *testing.T, c *testClient) *protocol.GhostBotManifest {
+	t.Helper()
+
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case msg := <-c.received:
+			if frame := BotFrame(msg); frame != nil && frame.GetType() == protocol.GhostBot_MANIFEST {
+				return frame.GetManifest()
+			}
+		case err := <-c.errs:
+			t.Fatalf("❌ the client failed to read the answer of the bot: %v", err)
+		case <-timeout:
+			t.Fatal("❌ the bot did not send the manifest")
+		}
+	}
+}
+
+// findCommand returns the manifest command with the given name, or nil.
+func findCommand(manifest *protocol.GhostBotManifest, name string) *protocol.GhostBotManifest_Command {
+	for _, cmd := range manifest.GetCommands() {
+		if cmd.GetName() == name {
+			return cmd
+		}
+	}
+	return nil
 }

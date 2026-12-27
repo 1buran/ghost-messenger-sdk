@@ -92,7 +92,7 @@ func run() error {
 	}
 
 	echo := &EchoBot{Bot: b}
-	echo.SetCommand("/ping", "ping bot", "", func(msg *bot.GhostMessage) {
+	echo.SetCommand("/ping", "ping bot", "", bot.Public, func(msg *bot.GhostMessage) {
 		_, _ = echo.SendMessage("pong", msg.SenderID())
 	})
 	echo.SetReply(bot.GhostMessageText, echo.Echo)
@@ -113,7 +113,9 @@ announces the bot, serves the bot and chat streams and blocks until the context
 is cancelled.
 
 `NewBot` advertises `/ghost/bot/2.0.0` for typed bot frames. `SendManifest`
-sends the typed manifest, and the client renders its command menu from it.
+sends the typed manifest, and the client renders its command menu from it. The
+manifest is built for the recipient: admin commands appear only in the manifest
+of an admin account.
 
 Start the messenger client (the web client is handy for a second local peer) and
 find the bot through the global room: it appears as a normal contact. Send it a
@@ -124,8 +126,10 @@ bot above logs it and stops. A distinct storage path is a distinct bot identity.
 
 ## The bot runtime
 
-`bot.NewBot(ctx, name, storagePath)` returns a `*Bot` (and an error) with these
-commands already registered:
+`bot.NewBot(ctx, name, storagePath, admins...)` returns a `*Bot` (and an error)
+with these commands already registered. The optional `admins` are account IDs
+(`types.GhostID`); the bot neither stores nor loads them, so the caller decides
+where the list comes from. All built-in commands are public:
 
 | Command | Description |
 | --- | --- |
@@ -140,15 +144,23 @@ commands already registered:
 Add your own through the same registry:
 
 ```go
-b.SetCommand("/ping", "ping bot", "", onPing)   // command handler
+b.SetCommand("/ping", "ping bot", "", bot.Public, onPing)   // any saved user
+b.SetCommand("/broadcast", "broadcast to all users", "text", bot.Admin, onBroadcast)
 b.SetReply(bot.GhostMessageText, onText)   // handler for a message type
 ```
 
 `SetCommand` takes the command, the description shown by `/help` and in the
-manifest, the argument placeholder and the action. `SetReply` handles an
-incoming `bot.GhostMessageType` — `bot.GhostMessageText`, `bot.GhostMessageAck`,
-`bot.GhostMessageMeetRequest` and the other types. A handler receives the whole
-`*bot.GhostMessage`.
+manifest, the argument placeholder, the access level and the action. A
+`bot.Public` command is available to every saved user. A `bot.Admin` command is
+shown in the manifest and `/help` only to the accounts passed to `NewBot` (the
+client highlights it in red with a shield icon), and the bot refuses it for any
+other sender even if the command is typed or sent as a typed frame. The check
+uses the verified sender account ID, so it works from every device of an admin
+account. An admin still has to send `/start` first, like any other user;
+`b.IsAdmin(accountID)` reports the admin status in your own handler. `SetReply`
+handles an incoming `bot.GhostMessageType` — `bot.GhostMessageText`,
+`bot.GhostMessageAck`, `bot.GhostMessageMeetRequest` and the other types. A
+handler receives the whole `*bot.GhostMessage`.
 
 The built-in mechanics also travel as typed `bot` frames: a client that received
 the typed manifest sends `START`, `STOP`, `SUBSCRIBE`, `UNSUBSCRIBE`,

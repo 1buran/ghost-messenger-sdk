@@ -12,7 +12,7 @@ func TestHandlersSetAndGet(t *testing.T) {
 
 	h := NewHandlers()
 	called := false
-	h.Set("/help", "list of commands", "", func(*protocol.GhostMessage) { called = true })
+	h.Set("/help", "list of commands", "", Public, func(*protocol.GhostMessage) { called = true })
 
 	action := h.Get("/help")
 	if action == nil {
@@ -38,9 +38,9 @@ func TestHandlersAllCommandsSorted(t *testing.T) {
 	t.Parallel()
 
 	h := NewHandlers()
-	h.Set("/stop", "stop the bot", "", nil)
-	h.Set("/help", "list of commands", "", nil)
-	h.Set("/subscribe", "subscribe to topics", "topics", nil)
+	h.Set("/stop", "stop the bot", "", Public, nil)
+	h.Set("/help", "list of commands", "", Public, nil)
+	h.Set("/subscribe", "subscribe to topics", "topics", Public, nil)
 
 	got := h.AllCommands()
 	want := []string{"/help", "/stop", "/subscribe"}
@@ -55,9 +55,9 @@ func TestHandlersMatchIsExact(t *testing.T) {
 	t.Parallel()
 
 	h := NewHandlers()
-	h.Set("/help", "list of commands", "", nil)
-	h.Set("/subscribe", "subscribe to topics", "topics", nil)
-	h.Set("/subscriptions", "list subscriptions", "", nil)
+	h.Set("/help", "list of commands", "", Public, nil)
+	h.Set("/subscribe", "subscribe to topics", "topics", Public, nil)
+	h.Set("/subscriptions", "list subscriptions", "", Public, nil)
 
 	name, args, ok := h.Match("/subscriptions")
 	if !ok || name != "/subscriptions" || len(args) != 0 {
@@ -82,10 +82,10 @@ func TestHandlersManifestCarriesTypes(t *testing.T) {
 	t.Parallel()
 
 	h := NewHandlers()
-	h.Set("/ping", "ping the bot", "", nil)
-	h.SetType("/start", protocol.GhostBot_START, "start the bot", "", nil)
+	h.Set("/ping", "ping the bot", "", Public, nil)
+	h.SetType("/start", protocol.GhostBot_START, "start the bot", "", Public, nil)
 
-	manifest := h.Manifest("ghost-room-bot-test")
+	manifest := h.Manifest("ghost-room-bot-test", false)
 	if manifest.GetRoom() != "ghost-room-bot-test" {
 		t.Fatalf("❌ manifest room = %q", manifest.GetRoom())
 	}
@@ -102,13 +102,47 @@ func TestHandlersManifestCarriesTypes(t *testing.T) {
 	}
 }
 
+func TestHandlersManifestFiltersAdminCommands(t *testing.T) {
+	t.Parallel()
+
+	h := NewHandlers()
+	h.Set("/ping", "ping the bot", "", Public, nil)
+	h.Set("/ban", "ban a user", "user", Admin, nil)
+
+	if h.IsAdmin("/ping") {
+		t.Fatal("❌ /ping is marked admin")
+	}
+	if !h.IsAdmin("/ban") {
+		t.Fatal("❌ /ban is not marked admin")
+	}
+
+	regular := h.Manifest("room", false).GetCommands()
+	if len(regular) != 1 || regular[0].GetName() != "/ping" {
+		t.Fatalf("❌ regular manifest = %+v, want /ping alone", regular)
+	}
+	if regular[0].GetAccess() != protocol.GhostBotManifest_PUBLIC {
+		t.Fatalf("❌ /ping access = %s, want PUBLIC", regular[0].GetAccess())
+	}
+
+	admin := h.Manifest("room", true).GetCommands()
+	if len(admin) != 2 {
+		t.Fatalf("❌ admin manifest = %+v, want 2 commands", admin)
+	}
+	if admin[0].GetName() != "/ban" || admin[0].GetAccess() != protocol.GhostBotManifest_ADMIN {
+		t.Fatalf("❌ first admin command = %+v, want /ban with ADMIN", admin[0])
+	}
+	if admin[1].GetName() != "/ping" || admin[1].GetAccess() != protocol.GhostBotManifest_PUBLIC {
+		t.Fatalf("❌ second admin command = %+v, want /ping with PUBLIC", admin[1])
+	}
+}
+
 func TestHandlersUnknownTypeFallsBackToCustom(t *testing.T) {
 	t.Parallel()
 
 	h := NewHandlers()
-	h.SetType("/bad", protocol.GhostBot_Type(99), "bad", "", nil)
+	h.SetType("/bad", protocol.GhostBot_Type(99), "bad", "", Public, nil)
 
-	commands := h.Manifest("").GetCommands()
+	commands := h.Manifest("", false).GetCommands()
 	if len(commands) != 1 || commands[0].GetType() != protocol.GhostBot_CUSTOM {
 		t.Fatalf("❌ command type = %+v, want CUSTOM", commands)
 	}

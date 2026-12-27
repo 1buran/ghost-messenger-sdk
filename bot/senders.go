@@ -24,7 +24,7 @@ func (b *Bot) SendHTML(html string, to types.GhostID) (string, error) {
 
 // SendManifest sends the typed command manifest to the contact.
 func (b *Bot) SendManifest(to types.GhostID) {
-	manifest := b.handlers.Manifest(b.room)
+	manifest := b.handlers.Manifest(b.room, b.IsAdmin(to))
 	if err := protocol.ValidBotManifest(manifest); err != nil {
 		logger.Fail("failed to build the bot manifest", "to", to, "error", err)
 		return

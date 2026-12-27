@@ -66,8 +66,8 @@ func NewEchoBot(ctx context.Context) (*EchoBot, error) {
 	}
 
 	echo := &EchoBot{b}
-	echo.SetCommand("/ping", "ping bot", "", echo.Pong)
-	echo.SetCommand("/html", "test html message", "", echo.TestHtml)
+	echo.SetCommand("/ping", "ping bot", "", bot.Public, echo.Pong)
+	echo.SetCommand("/html", "test html message", "", bot.Public, echo.TestHtml)
 	echo.SetReply(bot.GhostMessageText, echo.Echo)
 	return echo, nil
 }

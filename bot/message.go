@@ -6,6 +6,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/1buran/ghost-messenger/protocol"
+
+	"github.com/1buran/ghost-messenger-sdk/bot/handlers"
 )
 
 // GhostMessage is the message a command or a reply handler receives. It is the
@@ -28,6 +30,16 @@ type BotManifest = protocol.GhostBotManifest
 
 // BotCommand is a bot-specific command invocation.
 type BotCommand = protocol.GhostBotCommand
+
+// BotAccess is the visibility level of a bot command in the manifest.
+type BotAccess = handlers.Access
+
+// The command access levels: public commands are available to every saved
+// user, admin commands only to the bot admins.
+const (
+	Public = handlers.Public
+	Admin  = handlers.Admin
+)
 
 // The message types a bot can react to with SetReply.
 const (

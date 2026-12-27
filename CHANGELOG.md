@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Backward Incompatible Changes
+
+- `bot.NewBot` accepts optional admin account IDs, and `(*Bot).SetCommand`,
+  `handlers.Set` and `handlers.SetType` take a command access level.
+  `handlers.Manifest` takes the viewer's admin flag.
+
+### Added
+
+- `bot.Public` and `bot.Admin` mark a command as available to every saved user
+  or only to the bot admins. Admin-only commands appear in the manifest and
+  `/help` only for the accounts passed to `NewBot`, are marked `ADMIN` in the
+  manifest for the client's red shield accent, and are refused at runtime for
+  every other sender; `(*Bot).IsAdmin` reports the admin status.
+
 ## [v0.12.2] - 2026-12-27
 
 ### Changed

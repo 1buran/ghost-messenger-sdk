@@ -9,9 +9,20 @@ import (
 	"github.com/1buran/ghost-messenger/protocol"
 )
 
+// Access is the visibility level of a bot command in the manifest.
+type Access = protocol.GhostBotManifest_Access
+
+// The command access levels: public commands are available to every saved
+// user, admin commands only to the bot admins.
+const (
+	Public = protocol.GhostBotManifest_PUBLIC
+	Admin  = protocol.GhostBotManifest_ADMIN
+)
+
 type Action func(msg *protocol.GhostMessage)
 
 type Handlers struct {
+	acl map[string]Access // cmd access
 	arg map[string]string // cmd args
 	cmd map[string]Action
 	des map[string]string // cmd description
@@ -22,6 +33,7 @@ type Handlers struct {
 
 func NewHandlers() *Handlers {
 	return &Handlers{
+		acl: make(map[string]Access),
 		arg: make(map[string]string),
 		cmd: make(map[string]Action),
 		des: make(map[string]string),
@@ -39,8 +51,8 @@ func (h *Handlers) SetReplyOn(typ protocol.GhostMessage_Type, action Action) {
 
 // Set registers a bot-specific command. The client sends it in a CUSTOM frame;
 // built-in mechanics use SetType with their frame type.
-func (h *Handlers) Set(cmd, desc, arg string, action Action) {
-	h.set(cmd, protocol.GhostBot_CUSTOM, desc, arg, action)
+func (h *Handlers) Set(cmd, desc, arg string, access Access, action Action) {
+	h.set(cmd, protocol.GhostBot_CUSTOM, desc, arg, access, action)
 }
 
 // SetType registers a command together with the frame a client must send for
@@ -50,15 +62,17 @@ func (h *Handlers) SetType(
 	cmd string,
 	typ protocol.GhostBot_Type,
 	desc, arg string,
+	access Access,
 	action Action,
 ) {
-	h.set(cmd, typ, desc, arg, action)
+	h.set(cmd, typ, desc, arg, access, action)
 }
 
 func (h *Handlers) set(
 	cmd string,
 	typ protocol.GhostBot_Type,
 	desc, arg string,
+	access Access,
 	action Action,
 ) {
 	// A type a client does not know would make it reject the whole manifest.
@@ -71,6 +85,7 @@ func (h *Handlers) set(
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	h.acl[cmd] = access
 	h.arg[cmd] = arg
 	h.cmd[cmd] = action
 	h.des[cmd] = desc
@@ -114,6 +129,14 @@ func (h *Handlers) Arg(cmd string) string {
 	return h.arg[cmd]
 }
 
+// IsAdmin reports whether the command is available to the bot admins only.
+func (h *Handlers) IsAdmin(cmd string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	return h.acl[cmd] == Admin
+}
+
 func (h *Handlers) GetReplyFor(typ protocol.GhostMessage_Type) Action {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -128,9 +151,10 @@ func (h *Handlers) AllCommands() []string {
 	return slices.Sorted(maps.Keys(h.cmd))
 }
 
-// Manifest returns the typed command menu. The commands are sorted by name so
-// the bot sends the same menu on every update.
-func (h *Handlers) Manifest(room string) *protocol.GhostBotManifest {
+// Manifest returns the typed command menu for the viewer: admin commands are
+// omitted unless admin is true. The commands are sorted by name so the bot
+// sends the same menu on every update.
+func (h *Handlers) Manifest(room string, admin bool) *protocol.GhostBotManifest {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
@@ -142,11 +166,15 @@ func (h *Handlers) Manifest(room string) *protocol.GhostBotManifest {
 
 	commands := make([]*protocol.GhostBotManifest_Command, 0, len(names))
 	for _, name := range names {
+		if !admin && h.acl[name] == Admin {
+			continue
+		}
 		commands = append(commands, &protocol.GhostBotManifest_Command{
-			Name: name,
-			Arg:  h.arg[name],
-			Desc: h.des[name],
-			Type: h.typ[name],
+			Name:   name,
+			Arg:    h.arg[name],
+			Desc:   h.des[name],
+			Type:   h.typ[name],
+			Access: h.acl[name],
 		})
 	}
 	return &protocol.GhostBotManifest{Commands: commands, Room: room}

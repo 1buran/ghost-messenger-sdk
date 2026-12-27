@@ -14,7 +14,7 @@ func (b *Bot) Help(msg *protocol.GhostMessage) {
 	buf.Grow(512)
 
 	_ = Templates.ExecuteTemplate(&buf, "help.txt",
-		map[string]any{"Name": b.name, "Commands": b.handlersTemplateContext()})
+		map[string]any{"Name": b.name, "Commands": b.handlersTemplateContext(b.IsAdmin(msg.SenderID()))})
 
 	_, _ = b.im.SendText(buf.String(), msg.SenderID())
 }

@@ -11,7 +11,7 @@ import (
 
 func newButtonsBot() *Bot {
 	h := handlers.NewHandlers()
-	h.Set("/search", "search links", "[--page N] query | --next | --prev",
+	h.Set("/search", "search links", "[--page N] query | --next | --prev", handlers.Public,
 		func(*protocol.GhostMessage) {})
 	return &Bot{handlers: h}
 }
