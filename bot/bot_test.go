@@ -577,6 +577,43 @@ func TestTextOfASavedUserIsAcknowledged(t *testing.T) {
 	c.waitForAck(t, sent.GetId())
 }
 
+// TestDeleteOfASavedUserIsAcknowledged covers DELETE: the bot keeps no incoming
+// history, but it acknowledges the control so the sender's queue releases it
+// instead of retrying until the TTL expires.
+func TestDeleteOfASavedUserIsAcknowledged(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_BOT)
+
+	deletion := protocol.NewTextMessage(c.id, protocol.GhostMessage_DELETE, "123e4567-e89b-12d3-a456-426614174000")
+	c.send(t, b, deletion)
+
+	c.waitForAck(t, deletion.GetId())
+}
+
+// TestEditOfASavedUserIsAcknowledgedWithEditAck covers EDIT_ACK: an EDIT is
+// confirmed with EDIT_ACK, not a generic ACK, so the sender releases the queue
+// entry and resolves the edit target.
+func TestEditOfASavedUserIsAcknowledgedWithEditAck(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_BOT)
+
+	edit := protocol.NewEditMessage(c.id, "123e4567-e89b-12d3-a456-426614174000", []byte("payload"))
+	c.send(t, b, edit)
+
+	msg := c.waitFor(t, protocol.GhostMessage_EDIT_ACK)
+	if msg.GetText() != edit.GetId() {
+		t.Fatalf("❌ EDIT_ACK carries %q, want %q", msg.GetText(), edit.GetId())
+	}
+}
+
 // TestSavedUserTextRunsTheRegisteredReply covers the text handler a bot
 // registers with SetReply: it runs first and the bot acknowledges the message
 // after it, so the sender gets both the answer and the delivery signal.

@@ -189,15 +189,19 @@ permanently and its certificate is removed. The bot has no separate account key
 — its node key signs a self-issued device certificate, so its GhostID stays the
 same and clients verify its replies the same way.
 
-A text, HTML or image message of a user the bot has saved is answered with an
-acknowledgement, so the sender sees the delivery — a recognized command after
-its reply. The service messages (`ack`, `meet_request`, `meet_accept`,
-`meet_decline`, `meet_update`, `meet_ack`, `subscribe`, `unsubscribe`, `bot`)
-drive the UI of the sender instead. A content message of a user the bot
-does not know gets the greeting that asks for `/start`, delivered straight to
-the peer of the message and without saving the user; a typed bot frame of a
-stranger is control data and gets neither the greeting nor an implicit roster
-entry. The notice about a throttled message of a stranger goes the same way.
+A text, HTML, image or forwarded message of a user the bot has saved is
+answered with an acknowledgement, so the sender sees the delivery — a
+recognized command after its reply. The bot also acknowledges the loggable
+controls of a saved user (`edit` with `edit_ack`, `delete`, `reaction`,
+`reaction_delete`, and valid `subscribe`/`unsubscribe`): it keeps no incoming
+history, but the acknowledgement releases the sender's queue entry instead of
+retrying the control until it expires. `ack`, `edit_ack`, the `meet_*`
+handshake and `bot` frames drive the UI of the sender instead and are not
+acknowledged. A content message of a user the bot does not know gets the
+greeting that asks for `/start`, delivered straight to the peer of the message
+and without saving the user; a typed bot frame of a stranger is control data
+and gets neither the greeting nor an implicit roster entry. The notice about a
+throttled message of a stranger goes the same way.
 
 `/stop` sends the unsubscribe control and the farewell while the address is
 still known, and then drops everything the bot holds about the user: the
@@ -261,10 +265,11 @@ bot.Button{Label: "next", Command: "/search --next", Variant: bot.ButtonSuccess}
 ```
 
 A send reaches a user the bot has saved in the roster: the address of a
-`GhostID` is what `/start` records for it. The bot acknowledges the text, HTML
-and image messages of such a user itself, so `SendAck` is for the cases a
-handler answers on its own; a message of anyone else is answered with the
-greeting that asks for `/start`, straight to the peer of that message.
+`GhostID` is what `/start` records for it. The bot acknowledges the text, HTML,
+image and forwarded messages and the loggable controls of such a user itself,
+so `SendAck` is for the cases a handler answers on its own; a content message
+of anyone else is answered with the greeting that asks for `/start`, straight
+to the peer of that message.
 
 ### Greetings
 
@@ -276,9 +281,9 @@ acknowledges every text it receives, and answering those acknowledgements would
 loop. The outgoing greeting is throttled on its own, to one per minute per peer,
 whether or not the bot enables `WithThrottle`.
 
-A user the bot has saved in the roster is not greeted again — the text, HTML and
-image messages of that user get an acknowledgement instead. Replace the greeting
-text:
+A user the bot has saved in the roster is not greeted again — the text, HTML,
+image and forwarded messages and the loggable controls of that user get an
+acknowledgement instead. Replace the greeting text:
 
 ```go
 b.SetGreetings("Hello! I am the news bot. Send /help to see what I can do.")

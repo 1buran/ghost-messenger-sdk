@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Bots acknowledge `DELETE`, `EDIT`, `REACTION`, `REACTION_DELETE`, forwarded
+  messages and valid subscribe controls of saved users: `EDIT` is answered with
+  `EDIT_ACK` and the rest with `ACK`, so the core queue releases them instead
+  of retrying until the TTL expires. The bot still keeps no incoming history.
+
 ## [v0.12.1] - 2026-12-21
 
 ### Changed

@@ -356,10 +356,10 @@ func (b *Bot) handleStream(s network.Stream) {
 		replyOn(msg)
 	}
 
-	// Acknowledge the content message of a saved user, so the sender sees that
-	// the message was delivered. The service messages drive the UI of the sender
-	// and need no delivery confirmation.
-	if contentType(msg.GetType()) {
+	// Acknowledge the message of a saved user, so the sender sees that it was
+	// delivered and releases its queue entry. The bot keeps no incoming history
+	// and ignores service controls, but the ACK stops the sender's retries.
+	if needsAck(msg) {
 		b.acknowledge(msg, ghostID, peerID)
 	}
 }
@@ -444,8 +444,40 @@ func (b *Bot) sendHello(ghostID types.GhostID, peerID peer.ID) {
 // node of the contact. A failure is logged: the message itself is already
 // handled.
 func (b *Bot) acknowledge(msg *protocol.GhostMessage, ghostID types.GhostID, peerID peer.ID) {
-	if err := b.im.SendAck(msg.GetId(), types.PeerID(peerID.String()), ghostID); err != nil {
+	var err error
+	if msg.GetType() == protocol.GhostMessage_EDIT {
+		err = b.im.SendEditAck(msg.GetId(), types.PeerID(peerID.String()), ghostID)
+	} else {
+		err = b.im.SendAck(msg.GetId(), types.PeerID(peerID.String()), ghostID)
+	}
+	if err != nil {
 		logger.Fail("failed to acknowledge the message", "error", err)
+	}
+}
+
+// needsAck reports whether the message of a saved user expects a delivery
+// acknowledgment. Content messages and the loggable controls (EDIT, DELETE,
+// REACTION, REACTION_DELETE) are acknowledged even when the bot does not keep
+// an incoming history: the ACK releases the sender's queue entry instead of
+// retrying the message until it expires.
+func needsAck(msg *protocol.GhostMessage) bool {
+	switch msg.GetType() {
+	case protocol.GhostMessage_TEXT,
+		protocol.GhostMessage_HTML,
+		protocol.GhostMessage_IMAGE,
+		protocol.GhostMessage_FORWARD:
+		return true
+	case protocol.GhostMessage_SUBSCRIBE,
+		protocol.GhostMessage_UNSUBSCRIBE:
+		return domain.IsRoomName(msg.GetText())
+	case protocol.GhostMessage_REACTION:
+		return domain.IsUUID(msg.GetText()) && domain.IsReactionCode(string(msg.GetBlob()))
+	case protocol.GhostMessage_REACTION_DELETE,
+		protocol.GhostMessage_DELETE,
+		protocol.GhostMessage_EDIT:
+		return domain.IsUUID(msg.GetText())
+	default:
+		return false
 	}
 }
 
