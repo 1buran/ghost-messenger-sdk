@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.13.0] - 2026-12-27
+
 ### Backward Incompatible Changes
 
 - `bot.NewBot` accepts optional admin account IDs, and `(*Bot).SetCommand`,
