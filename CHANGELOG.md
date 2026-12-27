@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The required core version is now v0.46.0, which deletes any direct-chat
+  message on both sides and keeps a deleted placeholder when a DELETE arrives
+  before the message.
 - The example bot uses the client's CSS icon class (`gi gi-terminal`) instead
   of the removed Lucide `data-lucide` placeholder.
 
