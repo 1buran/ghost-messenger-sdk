@@ -319,7 +319,7 @@ func (b *Bot) handleStream(s network.Stream) {
 
 	// check when we know that the message is not malformed
 	ghostID := msg.SenderID()
-	if b.throttle != nil {
+	if b.throttle != nil && !isDeliveryAck(msg.GetType()) {
 		if err := b.throttle.Allow(ghostID); err != nil {
 			b.handleThrottleError(ghostID, peerID, err)
 			return
@@ -506,6 +506,19 @@ func needsAck(msg *protocol.GhostMessage) bool {
 		protocol.GhostMessage_DELETE,
 		protocol.GhostMessage_EDIT:
 		return domain.IsUUID(msg.GetText())
+	default:
+		return false
+	}
+}
+
+// isDeliveryAck reports whether a message is an automatic delivery
+// acknowledgement of the client. The client acknowledges every delivered
+// message it receives, so these frames must not consume the incoming throttle
+// or trigger its notice after the bot's own reply.
+func isDeliveryAck(typ protocol.GhostMessage_Type) bool {
+	switch typ {
+	case protocol.GhostMessage_ACK, protocol.GhostMessage_EDIT_ACK:
+		return true
 	default:
 		return false
 	}

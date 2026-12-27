@@ -237,7 +237,9 @@ if b, err = b.WithThrottle(100, time.Second); err != nil {
 ```
 
 A throttled user is told about it at most once per minute instead of on every
-refused message.
+refused message. The automatic `ACK` and `EDIT_ACK` frames the client sends for
+every delivered message are not throttled, so acknowledging the bot's reply
+neither consumes the delay nor triggers the notice.
 
 ### Sending
 

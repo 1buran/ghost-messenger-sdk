@@ -561,6 +561,33 @@ func TestThrottleLimitsAStranger(t *testing.T) {
 	}
 }
 
+// TestThrottleSkipsClientAcks covers the automatic acknowledgement the client
+// sends for every delivered message: it must pass the throttle without
+// consuming the delay or triggering the throttle notice, while a real user
+// message inside the delay is still refused.
+func TestThrottleSkipsClientAcks(t *testing.T) {
+	b := newTestBot(t, "Echo")
+	if _, err := b.WithThrottle(10, time.Minute); err != nil {
+		t.Fatalf("❌ failed to enable the throttle: %v", err)
+	}
+
+	c := newTestClient(t)
+	c.connect(t, b)
+
+	c.sendText(t, b, "/start")
+	c.waitFor(t, protocol.GhostMessage_BOT)
+	c.collect(t, 200*time.Millisecond)
+
+	c.sendAck(t, b, "00000000-0000-7000-8000-000000000001")
+	if msgs := c.collect(t, 200*time.Millisecond); slices.ContainsFunc(msgs,
+		func(msg *protocol.GhostMessage) bool { return msg.GetText() == throttledNotifyMessage }) {
+		t.Fatal("❌ the bot throttled the client's automatic ack")
+	}
+
+	c.sendText(t, b, "hello")
+	c.waitForText(t, throttledNotifyMessage)
+}
+
 // TestTextOfASavedUserIsAcknowledged covers the answer to a user that started
 // the bot: instead of greeting it again, the bot acknowledges the message, so
 // the sender sees that the text was delivered.

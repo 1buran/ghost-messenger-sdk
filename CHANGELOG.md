@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   escaped before rendering; the client draws it with its bot SDK and shows the
   fallback text otherwise.
 
+### Fixed
+
+- The incoming throttle skips the automatic client `ACK` and `EDIT_ACK`
+  frames: acknowledging the bot's reply no longer consumes the delay or
+  triggers the "You have been throttled" notice.
+
 ## [v0.13.0] - 2026-12-27
 
 ### Backward Incompatible Changes
