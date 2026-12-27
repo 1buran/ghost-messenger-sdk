@@ -124,6 +124,18 @@ text message and it echoes, send `/ping` and it answers `pong`.
 `NewBot` returns an error if the node cannot start (storage or key failure); the
 bot above logs it and stops. A distinct storage path is a distinct bot identity.
 
+## Weather bot example
+
+The live [Weather demo bot](https://github.com/1buran/ghost-weather-bot) is a
+complete bot built on this SDK: it replies with HTML cards, quick-command
+buttons, an interactive 7-day SVG temperature chart and daily digests delivered
+through the news and subscriptions subsystem. Add it in Ghost Messenger with its
+invite link:
+
+```text
+ghost://add/FJ-djwqQ_lk?key=CAESIPeXBA3bsVMPqz36L5HjY5fMD2IE_A-HFOSldOV3jhwr&name=Weather&node=12D3KooWSUrRrWqZv1gisg9KJG47y22zPvssHNWaE9uKPMKNivSN&v=2
+```
+
 ## The bot runtime
 
 `bot.NewBot(ctx, name, storagePath, admins...)` returns a `*Bot` (and an error)
