@@ -12,6 +12,16 @@ Instructions for AI agents working in this repository.
   never during review, testing or intermediate iterations. Describe the final
   state and the net change against the previous commit or release; do not log
   each intermediate fix or rework. Keep the section compact.
+- The git index is the maintainer's review state: never stage, unstage, reset
+  the index, or otherwise change what is staged. The maintainer stages files to
+  mark them reviewed.
+- Review starts when you report a change set as complete and continues until the
+  user explicitly approves committing, releasing, or pushing. Do not commit,
+  tag, push, update `CHANGELOG.md`, or write the worklog while review is active.
+- A task stays uncommitted until that explicit approval. When the user reviews
+  the change set and asks for fixes or changes, apply them, check the result
+  again, and report the updated change set for approval; do not commit
+  intermediate states.
 
 ## Language policy
 
@@ -264,7 +274,9 @@ repository root, unlike the core.
 ## Commit & Pull Request Guidelines
 
 - Never commit or push without explicit approval from the user. Prepare the
-  changes, show what was done, and wait for the user's go-ahead.
+  changes, show what was done, and wait for the user's go-ahead. Review remains
+  active from that report until the explicit approval; a revert, amend, tag
+  move or release is a change too and needs the same explicit approval.
 - Before committing Go changes, run `golangci-lint run --fix` and make sure it
   reports 0 issues; it uses the project `.golangci.yml` and covers
   `gofmt`/`go vet`.
