@@ -276,6 +276,31 @@ _, _ = b.SendHTML("<b>hi</b>"+nav, msg.SenderID())
 bot.Button{Label: "next", Command: "/search --next", Variant: bot.ButtonSuccess}
 ```
 
+An HTML reply can carry an interactive line chart built with `ChartHTML`. The
+client draws it as an SVG chart with a tooltip (hover and tap) using its bot
+SDK, which is loaded with the client; clients without that support show the
+fallback text. `ChartHTML` validates the limits and escapes all text before
+rendering:
+
+```go
+chart, err := b.ChartHTML(bot.ChartSpec{
+	Labels: []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"},
+	Series: []bot.ChartSeries{
+		{Label: "High", Values: []float64{6, 7, 9, 8, 10, 9, 7}},
+		{Label: "Low", Values: []float64{2, 1, 3, 4, 5, 4, 2}},
+	},
+	Unit: "°C",
+})
+if err != nil {
+	logger.Fail("failed to render chart", "error", err)
+	return
+}
+_, _ = b.SendHTML(chart, msg.SenderID())
+```
+
+A chart accepts 1–32 labels, 1–4 series with one finite value per label (within
+±1e6), labels and series names up to 32 runes and a unit up to 8 runes.
+
 A send reaches a user the bot has saved in the roster: the address of a
 `GhostID` is what `/start` records for it. The bot acknowledges the text, HTML,
 image and forwarded messages and the loggable controls of such a user itself,
@@ -364,7 +389,7 @@ not of the bot.
 | Package | Contents |
 | --- | --- |
 | `github.com/1buran/ghost-messenger-sdk` | `Init`, `Store`, `Roster` — store, identity, roster and host bootstrap; `Logger`, `NewLogger`, `SetLogLevel` — the logging of the process |
-| `.../bot` | `Bot`, `NewBot`, commands, senders, the run loop, news publishing, and `GhostMessage`, `GhostMessageType` with the message-type constants |
+| `.../bot` | `Bot`, `NewBot`, commands, senders, button and chart HTML helpers, the run loop, news publishing, and `GhostMessage`, `GhostMessageType` with the message-type constants |
 | `.../bot/handlers` | the command and message-type registry |
 | `.../bot/news` | topic news publishing and delivery |
 | `.../bot/pusher` | push tracking and the per-user read cursor |

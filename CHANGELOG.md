@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bot.ChartSpec`, `bot.ChartSeries` and `(*Bot).ChartHTML` render the inert
+  markup of an interactive line chart for the core client: 1-32 labels, 1-4
+  series with matching finite values and an optional unit, validated and
+  escaped before rendering; the client draws it with its bot SDK and shows the
+  fallback text otherwise.
+
 ## [v0.13.0] - 2026-12-27
 
 ### Backward Incompatible Changes
