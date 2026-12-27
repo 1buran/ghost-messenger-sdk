@@ -38,7 +38,7 @@ func (e *EchoBot) TestHtml(msg *bot.GhostMessage) {
 
 	_, _ = e.SendHTML(`<div class="flex flex-col gap-2 border-l border-ghost-rust/50 pl-3 my-2">
   <div class="flex items-center gap-2 text-ghost-rust font-bold">
-    <i data-lucide="terminal" class="w-4 h-4"></i>
+    <i class="gi gi-terminal w-4 h-4"></i>
     <span>GHOST_SDK_VER_1.0</span>
   </div>
   <div class="text-[0.7rem] opacity-80 leading-relaxed">

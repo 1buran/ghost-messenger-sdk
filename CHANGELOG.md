@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The example bot uses the client's CSS icon class (`gi gi-terminal`) instead
+  of the removed Lucide `data-lucide` placeholder.
+
 ### Fixed
 
 - Bots acknowledge `DELETE`, `EDIT`, `REACTION`, `REACTION_DELETE`, forwarded
