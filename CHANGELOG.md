@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.14.0] - 2026-12-27
+
 ### Added
 
 - `bot.ChartSpec`, `bot.ChartSeries` and `(*Bot).ChartHTML` render the inert
@@ -14,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   series with matching finite values and an optional unit, validated and
   escaped before rendering; the client draws it with its bot SDK and shows the
   fallback text otherwise.
+
+### Changed
+
+- The required core version is now v0.48.0, which renders the declarative bot
+  charts built with `ChartHTML` in the web client.
 
 ### Fixed
 
