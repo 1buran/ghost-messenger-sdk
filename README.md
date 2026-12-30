@@ -1,6 +1,7 @@
 # Ghost Messenger SDK
 
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2F1buran%2Faa427cf6ee78c6f2c9c3e0988df4c111%2Fraw%2Fcoverage.json)](https://app.circleci.com/pipelines/github/1buran/ghost-messenger-sdk?branch=main)
+[![Go Reference](https://pkg.go.dev/badge/github.com/1buran/ghost-messenger-sdk.svg)](https://pkg.go.dev/github.com/1buran/ghost-messenger-sdk)
 
 A Go SDK for building bots for
 [Ghost Messenger](https://github.com/1buran/ghost-messenger), a decentralized
